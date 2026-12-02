@@ -1,0 +1,9 @@
+# 统一换行，避免 Windows/Linux 混用造成整文件 diff
+* text=auto eol=lf
+
+# 二进制文件不做行尾转换
+*.jar binary
+*.war binary
+*.png binary
+*.jpg binary
+*.xlsx binary
