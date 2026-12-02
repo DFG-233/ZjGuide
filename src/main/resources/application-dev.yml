@@ -1,0 +1,11 @@
+# 本地快速启动：内存数据库，无需 MySQL，仅供跑通页面与接口。
+# 内存数据重启即清空，不能当成交付数据；正式开发请使用 mysql profile。
+spring:
+  datasource:
+    url: jdbc:h2:mem:zjguide;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  flyway:
+    locations: classpath:db/migration-h2
+    baseline-on-migrate: true

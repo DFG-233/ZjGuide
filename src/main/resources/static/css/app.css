@@ -1,0 +1,14 @@
+/* ZjGuide 全局样式补充。组件样式优先复用 Bootstrap 5。 */
+body {
+    background-color: #f6f7f9;
+}
+
+.card {
+    border: 1px solid #e3e6ea;
+}
+
+code {
+    padding: 0 4px;
+    border-radius: 4px;
+    background-color: #eceff3;
+}
