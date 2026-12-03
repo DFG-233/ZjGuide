@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * FR-CP-01 CPU 与主板插槽校验测试。
+ * FR-CP-01 与 FR-CP-02 兼容规则测试。
  */
 class CompatEngineTest {
 
@@ -26,9 +26,10 @@ class CompatEngineTest {
     @Test
     void emptySelectionShouldNotReportOk() {
         List<CompatResult> results = engine.check(Map.of());
-        CompatResult result = onlyResult(results);
-        assertEquals("FR-CP-01", result.ruleCode());
-        assertTrue(result.level() != CompatLevel.OK, "缺件时不得给出通过结论");
+        assertEquals(2, results.size());
+        assertTrue(results.stream().noneMatch(r -> r.level() == CompatLevel.OK), "缺件时不得给出通过结论");
+        assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-01").level());
+        assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-02").level());
     }
 
     @Test
@@ -36,8 +37,7 @@ class CompatEngineTest {
         List<CompatResult> results = engine.check(Map.of(
                 Slot.CPU, hardware("CPU", "{\"socket\":\"AM5\"}"),
                 Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"socket\":\"AM5\"}")));
-        CompatResult result = onlyResult(results);
-        assertEquals("FR-CP-01", result.ruleCode());
+        CompatResult result = resultByRuleCode(results, "FR-CP-01");
         assertEquals(CompatLevel.OK, result.level());
     }
 
@@ -46,8 +46,7 @@ class CompatEngineTest {
         List<CompatResult> results = engine.check(Map.of(
                 Slot.CPU, hardware("CPU", "{\"socket\":\"AM5\"}"),
                 Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"socket\":\"LGA1700\"}")));
-        CompatResult result = onlyResult(results);
-        assertEquals("FR-CP-01", result.ruleCode());
+        CompatResult result = resultByRuleCode(results, "FR-CP-01");
         assertEquals(CompatLevel.BLOCK, result.level());
         assertEquals("CPU 插槽与主板插槽不匹配", result.message());
     }
@@ -57,8 +56,7 @@ class CompatEngineTest {
         List<CompatResult> results = engine.check(Map.of(
                 Slot.CPU, hardware("CPU", "{\"socket\":\"AM5\"}"),
                 Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"socket\":null}")));
-        CompatResult result = onlyResult(results);
-        assertEquals("FR-CP-01", result.ruleCode());
+        CompatResult result = resultByRuleCode(results, "FR-CP-01");
         assertEquals(CompatLevel.WARN, result.level());
         assertTrue(result.message().contains("无法判断"));
     }
@@ -68,24 +66,64 @@ class CompatEngineTest {
         List<CompatResult> results = engine.check(Map.of(
                 Slot.CPU, hardware("CPU", "{\"socket\":\"AM5\"}"),
                 Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{}")));
-        CompatResult result = onlyResult(results);
+        CompatResult result = resultByRuleCode(results, "FR-CP-01");
         assertEquals(CompatLevel.WARN, result.level());
         assertTrue(result.message().contains("无法判断"));
     }
 
     @Test
-    void invalidCompatTagsShouldNotReportOk() {
+    void sameMemoryTypeShouldPass() {
         List<CompatResult> results = engine.check(Map.of(
-                Slot.CPU, hardware("CPU", "{\"socket\":\"AM5\"}"),
-                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "not-json")));
-        CompatResult result = onlyResult(results);
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"memoryType\":\"DDR5\"}"),
+                Slot.RAM, hardware("RAM", "{\"memoryType\":\"DDR5\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-02");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void differentMemoryTypeShouldBlock() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"memoryType\":\"DDR5\"}"),
+                Slot.RAM, hardware("RAM", "{\"memoryType\":\"DDR4\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-02");
+        assertEquals(CompatLevel.BLOCK, result.level());
+        assertEquals("内存代数与主板内存类型不匹配", result.message());
+    }
+
+    @Test
+    void nullMemoryTypeShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"memoryType\":\"DDR5\"}"),
+                Slot.RAM, hardware("RAM", "{\"memoryType\":null}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-02");
         assertEquals(CompatLevel.WARN, result.level());
         assertTrue(result.message().contains("无法判断"));
     }
 
-    private CompatResult onlyResult(List<CompatResult> results) {
-        assertEquals(1, results.size());
-        return results.get(0);
+    @Test
+    void missingMemoryTypeKeyShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"memoryType\":\"DDR5\"}"),
+                Slot.RAM, hardware("RAM", "{}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-02");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingRamShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"memoryType\":\"DDR5\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-02");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    private CompatResult resultByRuleCode(List<CompatResult> results, String ruleCode) {
+        return results.stream()
+                .filter(r -> ruleCode.equals(r.ruleCode()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("缺少规则结果：" + ruleCode));
     }
 
     private Hardware hardware(String category, String compatTags) {
