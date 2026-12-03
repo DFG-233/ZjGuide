@@ -21,12 +21,13 @@ import java.util.Map;
  *   <li>未选满九件时必须能给出「已知部分」的结论，不能把缺件当成通过。</li>
  * </ul>
  *
- * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）；其余规则按编号逐条补齐。</p>
+ * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）和 FR-CP-02（内存代数校验）；其余规则按编号逐条补齐。</p>
  */
 @Component
 public class CompatEngine {
 
     private static final String RULE_CPU_SOCKET = "FR-CP-01";
+    private static final String RULE_MEMORY_TYPE = "FR-CP-02";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 需求 FR-CP-01～11，共 11 条判定规则：7 block + 4 warn。 */
@@ -58,6 +59,7 @@ public class CompatEngine {
         }
         List<CompatResult> results = new ArrayList<>();
         results.add(checkCpuSocket(slots));
+        results.add(checkMemoryType(slots));
         return results;
     }
 
@@ -67,8 +69,8 @@ public class CompatEngine {
         if (cpu == null || motherboard == null) {
             return new CompatResult(RULE_CPU_SOCKET, CompatLevel.WARN, "缺少 CPU 或主板信息，无法判断");
         }
-        String cpuSocket = readSocket(cpu);
-        String motherboardSocket = readSocket(motherboard);
+        String cpuSocket = readCompatString(cpu, "socket");
+        String motherboardSocket = readCompatString(motherboard, "socket");
         if (cpuSocket == null || motherboardSocket == null) {
             return new CompatResult(RULE_CPU_SOCKET, CompatLevel.WARN, "缺少插槽信息，无法判断");
         }
@@ -78,7 +80,24 @@ public class CompatEngine {
         return new CompatResult(RULE_CPU_SOCKET, CompatLevel.OK, "CPU 与主板插槽匹配");
     }
 
-    private String readSocket(Hardware hardware) {
+    private CompatResult checkMemoryType(Map<Slot, Hardware> slots) {
+        Hardware motherboard = slots.get(Slot.MOTHERBOARD);
+        Hardware ram = slots.get(Slot.RAM);
+        if (motherboard == null || ram == null) {
+            return new CompatResult(RULE_MEMORY_TYPE, CompatLevel.WARN, "缺少主板或内存信息，无法判断");
+        }
+        String motherboardMemoryType = readCompatString(motherboard, "memoryType");
+        String ramMemoryType = readCompatString(ram, "memoryType");
+        if (motherboardMemoryType == null || ramMemoryType == null) {
+            return new CompatResult(RULE_MEMORY_TYPE, CompatLevel.WARN, "缺少内存类型信息，无法判断");
+        }
+        if (!motherboardMemoryType.equals(ramMemoryType)) {
+            return new CompatResult(RULE_MEMORY_TYPE, CompatLevel.BLOCK, "内存代数与主板内存类型不匹配");
+        }
+        return new CompatResult(RULE_MEMORY_TYPE, CompatLevel.OK, "内存代数与主板内存类型匹配");
+    }
+
+    private String readCompatString(Hardware hardware, String key) {
         String compatTags = hardware.getCompatTags();
         if (compatTags == null || compatTags.isBlank()) {
             return null;
@@ -88,12 +107,12 @@ public class CompatEngine {
             if (node == null || !node.isObject()) {
                 return null;
             }
-            JsonNode socketNode = node.get("socket");
-            if (socketNode == null || socketNode.isNull()) {
+            JsonNode valueNode = node.get(key);
+            if (valueNode == null || valueNode.isNull()) {
                 return null;
             }
-            String socket = socketNode.asText().trim();
-            return socket.isEmpty() ? null : socket;
+            String value = valueNode.asText().trim();
+            return value.isEmpty() ? null : value;
         } catch (JsonProcessingException e) {
             return null;
         }
