@@ -1,8 +1,12 @@
 package com.zjguide.engine;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zjguide.domain.entity.Hardware;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -17,11 +21,13 @@ import java.util.Map;
  *   <li>未选满九件时必须能给出「已知部分」的结论，不能把缺件当成通过。</li>
  * </ul>
  *
- * <p>当前为骨架：已列出 11 条规则的登记位置，尚未实现判定。
- * 每条规则补充实现后，建议同步增加正常、不通过、临界值与参数缺失的单测。</p>
+ * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）；其余规则按编号逐条补齐。</p>
  */
 @Component
 public class CompatEngine {
+
+    private static final String RULE_CPU_SOCKET = "FR-CP-01";
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 需求 FR-CP-01～11，共 11 条判定规则：7 block + 4 warn。 */
     public static final List<String> RULE_CODES = List.of(
@@ -29,15 +35,67 @@ public class CompatEngine {
             "FR-CP-07", "FR-CP-08", "FR-CP-09", "FR-CP-10", "FR-CP-11");
 
     /**
-     * 对当前已选配件执行兼容校验。
+     * 对当前已选配件执行兼容校验，数量默认按 1 处理。
      *
      * @param selected 已选槽位与硬件的映射，允许缺项
      * @return 逐条结果；无结论的规则不应返回 OK
      */
     public List<CompatResult> check(Map<Slot, Hardware> selected) {
+        return check(selected, Map.of());
+    }
+
+    /**
+     * 对当前已选配件执行兼容校验。
+     *
+     * @param selected   已选槽位与硬件的映射，允许缺项
+     * @param quantities 各槽位数量，供 FR-CP-10/11 等按数量判断的规则使用
+     * @return 逐条结果；无结论的规则不应返回 OK
+     */
+    public List<CompatResult> check(Map<Slot, Hardware> selected, Map<Slot, Integer> quantities) {
         Map<Slot, Hardware> slots = new EnumMap<>(Slot.class);
-        slots.putAll(selected);
-        // TODO 丙包：按 FR-CP-01～11 逐条实现，block 与 warn 分开汇总。
-        return List.of();
+        if (selected != null) {
+            slots.putAll(selected);
+        }
+        List<CompatResult> results = new ArrayList<>();
+        results.add(checkCpuSocket(slots));
+        return results;
+    }
+
+    private CompatResult checkCpuSocket(Map<Slot, Hardware> slots) {
+        Hardware cpu = slots.get(Slot.CPU);
+        Hardware motherboard = slots.get(Slot.MOTHERBOARD);
+        if (cpu == null || motherboard == null) {
+            return new CompatResult(RULE_CPU_SOCKET, CompatLevel.WARN, "缺少 CPU 或主板信息，无法判断");
+        }
+        String cpuSocket = readSocket(cpu);
+        String motherboardSocket = readSocket(motherboard);
+        if (cpuSocket == null || motherboardSocket == null) {
+            return new CompatResult(RULE_CPU_SOCKET, CompatLevel.WARN, "缺少插槽信息，无法判断");
+        }
+        if (!cpuSocket.equals(motherboardSocket)) {
+            return new CompatResult(RULE_CPU_SOCKET, CompatLevel.BLOCK, "CPU 插槽与主板插槽不匹配");
+        }
+        return new CompatResult(RULE_CPU_SOCKET, CompatLevel.OK, "CPU 与主板插槽匹配");
+    }
+
+    private String readSocket(Hardware hardware) {
+        String compatTags = hardware.getCompatTags();
+        if (compatTags == null || compatTags.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = MAPPER.readTree(compatTags);
+            if (node == null || !node.isObject()) {
+                return null;
+            }
+            JsonNode socketNode = node.get("socket");
+            if (socketNode == null || socketNode.isNull()) {
+                return null;
+            }
+            String socket = socketNode.asText().trim();
+            return socket.isEmpty() ? null : socket;
+        } catch (JsonProcessingException e) {
+            return null;
+        }
     }
 }
