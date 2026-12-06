@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.Optional;
+
 /**
  * 用户相关业务。
  */
@@ -74,6 +76,19 @@ public class UserService {
         // 只记录用户名，绝不记录密码
         log.info("新用户注册成功：id={}, username={}", user.getId(), username);
         return user.getId();
+    }
+
+    /**
+     * 按用户名查询用户。
+     *
+     * <p>供 AuthService 等需要读取用户信息的场景使用，避免 service 之间互相直连 mapper。</p>
+     *
+     * @param username 用户名，调用方负责 trim
+     * @return 用户，不存在时返回 empty
+     */
+    public Optional<AppUser> findByUsername(String username) {
+        return Optional.ofNullable(userMapper.selectOne(
+                Wrappers.<AppUser>lambdaQuery().eq(AppUser::getUsername, username)));
     }
 
     /** 判断用户名是否已被占用。 */
