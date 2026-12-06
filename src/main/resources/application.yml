@@ -1,5 +1,10 @@
 server:
   port: ${SERVER_PORT:8080}
+  # 始终用 Cookie 跟踪 Session，避免重定向地址被追加 ;jsessionid=xxx
+  servlet:
+    session:
+      tracking-modes: cookie
+      timeout: 2h
 
 spring:
   application:
