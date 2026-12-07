@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * FR-CP-01 与 FR-CP-02 兼容规则测试。
+ * FR-CP-01、FR-CP-02 与 FR-CP-03 兼容规则测试。
  */
 class CompatEngineTest {
 
@@ -26,10 +26,11 @@ class CompatEngineTest {
     @Test
     void emptySelectionShouldNotReportOk() {
         List<CompatResult> results = engine.check(Map.of());
-        assertEquals(2, results.size());
+        assertEquals(3, results.size());
         assertTrue(results.stream().noneMatch(r -> r.level() == CompatLevel.OK), "缺件时不得给出通过结论");
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-01").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-02").level());
+        assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-03").level());
     }
 
     @Test
@@ -115,6 +116,63 @@ class CompatEngineTest {
         List<CompatResult> results = engine.check(Map.of(
                 Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"memoryType\":\"DDR5\"}")));
         CompatResult result = resultByRuleCode(results, "FR-CP-02");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void supportedFormFactorShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"formFactor\":\"MATX\"}"),
+                Slot.CASE, hardware("CASE", "{\"supportedFormFactors\":[\"MATX\",\"ITX\"]}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-03");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void unsupportedFormFactorShouldBlock() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"formFactor\":\"MATX\"}"),
+                Slot.CASE, hardware("CASE", "{\"supportedFormFactors\":[\"ITX\"]}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-03");
+        assertEquals(CompatLevel.BLOCK, result.level());
+        assertEquals("主板板型与机箱支持板型不匹配", result.message());
+    }
+
+    @Test
+    void itxBoundaryShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"formFactor\":\"ITX\"}"),
+                Slot.CASE, hardware("CASE", "{\"supportedFormFactors\":[\"ITX\"]}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-03");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void nullFormFactorShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"formFactor\":null}"),
+                Slot.CASE, hardware("CASE", "{\"supportedFormFactors\":[\"MATX\",\"ITX\",\"ATX\"]}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-03");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void emptySupportedFormFactorsShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"formFactor\":\"MATX\"}"),
+                Slot.CASE, hardware("CASE", "{\"supportedFormFactors\":[]}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-03");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingCaseShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"formFactor\":\"MATX\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-03");
         assertEquals(CompatLevel.WARN, result.level());
         assertTrue(result.message().contains("无法判断"));
     }
