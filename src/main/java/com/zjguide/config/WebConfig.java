@@ -16,7 +16,6 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addViewController("/ladder").setViewName("ladder");
         registry.addViewController("/build").setViewName("build");
         registry.addViewController("/ai").setViewName("ai");
-        registry.addViewController("/login").setViewName("login");
-        // 注意：/register 已由 AuthController 接管，不能再在此登记，否则会与控制器冲突
+        // 注意：/login 与 /register 已由 AuthController 接管，不能再在此登记，否则会与控制器冲突
     }
 }
