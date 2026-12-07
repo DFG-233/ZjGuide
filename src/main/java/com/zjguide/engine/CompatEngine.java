@@ -8,8 +8,10 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 兼容校验引擎。
@@ -21,13 +23,14 @@ import java.util.Map;
  *   <li>未选满九件时必须能给出「已知部分」的结论，不能把缺件当成通过。</li>
  * </ul>
  *
- * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）和 FR-CP-02（内存代数校验）；其余规则按编号逐条补齐。</p>
+ * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）和 FR-CP-03（主板板型与机箱支持板型校验）；其余规则按编号逐条补齐。</p>
  */
 @Component
 public class CompatEngine {
 
     private static final String RULE_CPU_SOCKET = "FR-CP-01";
     private static final String RULE_MEMORY_TYPE = "FR-CP-02";
+    private static final String RULE_FORM_FACTOR = "FR-CP-03";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 需求 FR-CP-01～11，共 11 条判定规则：7 block + 4 warn。 */
@@ -60,6 +63,7 @@ public class CompatEngine {
         List<CompatResult> results = new ArrayList<>();
         results.add(checkCpuSocket(slots));
         results.add(checkMemoryType(slots));
+        results.add(checkFormFactor(slots));
         return results;
     }
 
@@ -97,6 +101,23 @@ public class CompatEngine {
         return new CompatResult(RULE_MEMORY_TYPE, CompatLevel.OK, "内存代数与主板内存类型匹配");
     }
 
+    private CompatResult checkFormFactor(Map<Slot, Hardware> slots) {
+        Hardware motherboard = slots.get(Slot.MOTHERBOARD);
+        Hardware pcCase = slots.get(Slot.CASE);
+        if (motherboard == null || pcCase == null) {
+            return new CompatResult(RULE_FORM_FACTOR, CompatLevel.WARN, "缺少主板或机箱信息，无法判断");
+        }
+        String motherboardFormFactor = readCompatString(motherboard, "formFactor");
+        Set<String> supportedFormFactors = readCompatStringSet(pcCase, "supportedFormFactors");
+        if (motherboardFormFactor == null || supportedFormFactors == null || supportedFormFactors.isEmpty()) {
+            return new CompatResult(RULE_FORM_FACTOR, CompatLevel.WARN, "缺少主板板型或机箱支持板型信息，无法判断");
+        }
+        if (!supportedFormFactors.contains(motherboardFormFactor)) {
+            return new CompatResult(RULE_FORM_FACTOR, CompatLevel.BLOCK, "主板板型与机箱支持板型不匹配");
+        }
+        return new CompatResult(RULE_FORM_FACTOR, CompatLevel.OK, "主板板型与机箱支持板型匹配");
+    }
+
     private String readCompatString(Hardware hardware, String key) {
         String compatTags = hardware.getCompatTags();
         if (compatTags == null || compatTags.isBlank()) {
@@ -113,6 +134,37 @@ public class CompatEngine {
             }
             String value = valueNode.asText().trim();
             return value.isEmpty() ? null : value;
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+
+    private Set<String> readCompatStringSet(Hardware hardware, String key) {
+        String compatTags = hardware.getCompatTags();
+        if (compatTags == null || compatTags.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = MAPPER.readTree(compatTags);
+            if (node == null || !node.isObject()) {
+                return null;
+            }
+            JsonNode arrayNode = node.get(key);
+            if (arrayNode == null || !arrayNode.isArray() || arrayNode.isEmpty()) {
+                return null;
+            }
+            Set<String> values = new LinkedHashSet<>();
+            for (JsonNode valueNode : arrayNode) {
+                if (valueNode.isNull()) {
+                    return null;
+                }
+                String value = valueNode.asText().trim();
+                if (value.isEmpty()) {
+                    return null;
+                }
+                values.add(value);
+            }
+            return values.isEmpty() ? null : values;
         } catch (JsonProcessingException e) {
             return null;
         }
