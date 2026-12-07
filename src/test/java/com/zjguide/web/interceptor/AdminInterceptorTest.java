@@ -1,0 +1,104 @@
+package com.zjguide.web.interceptor;
+
+import com.zjguide.common.SessionKeys;
+import com.zjguide.domain.entity.AppUser;
+import com.zjguide.domain.mapper.AppUserMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 管理员拦截测试：验证 /admin/** 的三级权限。
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+class AdminInterceptorTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private AppUserMapper userMapper;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    private MockHttpSession userSession;
+    private MockHttpSession adminSession;
+
+    private AppUser createUser(String username, String role) {
+        AppUser u = new AppUser();
+        u.setUsername(username);
+        u.setPasswordHash(passwordEncoder.encode("secret123"));
+        u.setNickname(username);
+        u.setRole(role);
+        u.setStatus(1);
+        userMapper.insert(u);
+        return u;
+    }
+
+    @BeforeEach
+    void setUp() {
+        AppUser normal = createUser("plainuser", "USER");
+        userSession = new MockHttpSession();
+        userSession.setAttribute(SessionKeys.LOGIN_USER_ID, normal.getId());
+
+        AppUser admin = createUser("adminuser", "ADMIN");
+        adminSession = new MockHttpSession();
+        adminSession.setAttribute(SessionKeys.LOGIN_USER_ID, admin.getId());
+    }
+
+    /** 游客访问管理页：跳登录页。 */
+    @Test
+    void anonymousAdminPageShouldRedirectToLogin() throws Exception {
+        mockMvc.perform(get("/admin"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login?returnUrl=/admin"));
+    }
+
+    /** 普通用户访问管理页：403，不重定向。 */
+    @Test
+    void normalUserAdminPageShouldReturn403() throws Exception {
+        mockMvc.perform(get("/admin").session(userSession))
+                .andExpect(status().isForbidden());
+    }
+
+    /** 游客访问管理接口：401 JSON。 */
+    @Test
+    void anonymousAdminApiShouldReturn401() throws Exception {
+        mockMvc.perform(post("/admin/api/hardware"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(content().string(containsString("\"code\":401")));
+    }
+
+    /** 普通用户访问管理接口：403 JSON。 */
+    @Test
+    void normalUserAdminApiShouldReturn403() throws Exception {
+        mockMvc.perform(post("/admin/api/hardware").session(userSession))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(content().string(containsString("\"code\":403")));
+    }
+
+    /** 管理员可以进入（当前无管理控制器，预期 404 而不是 401/403）。 */
+    @Test
+    void adminShouldPassInterceptor() throws Exception {
+        mockMvc.perform(get("/admin").session(adminSession))
+                .andExpect(status().isNotFound());
+    }
+}
