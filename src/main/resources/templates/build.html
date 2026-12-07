@@ -8,17 +8,8 @@
     <link rel="stylesheet" th:href="@{/css/app.css}">
 </head>
 <body>
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-    <div class="container">
-        <a class="navbar-brand" th:href="@{/}">ZjGuide</a>
-        <div class="navbar-nav">
-            <a class="nav-link" th:href="@{/}">首页</a>
-            <a class="nav-link" th:href="@{/build}">攒机</a>
-            <a class="nav-link" th:href="@{/ladder}">天梯图</a>
-            <a class="nav-link" th:href="@{/ai}">AI 导购</a>
-        </div>
-    </div>
-</nav>
+<!-- 公共导航栏 -->
+<div th:replace="~{fragments/nav :: navbar}"></div>
 
 <main class="container py-4">
     <h1 class="h3">模拟攒机</h1>
