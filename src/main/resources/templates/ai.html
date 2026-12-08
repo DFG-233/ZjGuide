@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title th:text="${pageTitle} != null ? ${pageTitle} : 'AI 智能导购'">AI 智能导购</title>
+    <title th:text="${pageTitle}">AI 智能导购</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
     <link rel="stylesheet" th:href="@{/css/app.css}">
 </head>
@@ -12,17 +12,161 @@
 <div th:replace="~{fragments/nav :: navbar}"></div>
 
 <main class="container py-4">
-    <h1 class="h3">AI 智能导购</h1>
-    <p class="text-muted">登录后输入自然语言需求；未登录跳转登录页并回跳。</p>
-    <div class="alert alert-secondary">
-        此页面为骨架占位，等待实现。负责范围：甲包：平台与 AI。
+
+    <!-- 降级横幅：A03 时显示 -->
+    <div class="alert alert-warning d-none" id="fallbackBanner">
+        AI 服务不可用，已使用规则推荐
     </div>
+
+    <!-- 通用提示横幅 -->
+    <div class="alert alert-info d-none" id="noticeBanner"></div>
+
+    <!-- ========== 第一步：输入 ========== -->
+    <section id="inputSection">
+        <div class="row justify-content-center">
+            <div class="col-12 col-lg-8">
+                <h1 class="h4 mb-2">说说你的需求</h1>
+                <p class="text-muted mb-4">
+                    不用懂硬件，一句话说明预算和用途就行。比如"我想配一台 5000 块的办公电脑"。
+                </p>
+
+                <div class="mb-3">
+                    <label for="demandText" class="visually-hidden">需求描述</label>
+                    <textarea class="form-control" id="demandText" rows="4" maxlength="500"
+                              placeholder="例如：5000 块以内，主要用来办公和上网，需要带显示器"></textarea>
+                    <div class="d-flex justify-content-between mt-1">
+                        <div class="form-text" id="textError"></div>
+                        <div class="form-text" id="charCount">0 / 500</div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="text-muted small mb-2">试试这些例子：</div>
+                    <div class="d-flex flex-wrap gap-2" id="examples">
+                        <button type="button" class="btn btn-sm btn-outline-secondary example-btn">
+                            5000 以内办公电脑，带显示器
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary example-btn">
+                            8000 左右打游戏，2K 分辨率
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary example-btn">
+                            10000 预算做视频剪辑
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary example-btn">
+                            配个能上网的电脑
+                        </button>
+                    </div>
+                </div>
+
+                <button type="button" class="btn btn-primary w-100" id="submitBtn">
+                    生成配置
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========== 第二步：需求确认 ========== -->
+    <section id="confirmSection" class="d-none">
+        <div class="row justify-content-center">
+            <div class="col-12 col-lg-8">
+                <div class="card">
+                    <div class="card-body p-4">
+                        <h2 class="h5 mb-3">确认你的需求</h2>
+                        <p class="text-muted small">
+                            系统理解如下，如果有误可以直接修改。
+                        </p>
+
+                        <div id="missingAlert" class="alert alert-danger d-none">
+                            <strong>还需要补充信息：</strong>
+                            <span id="missingText"></span>
+                        </div>
+
+                        <form id="requirementForm">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label for="budget" class="form-label">
+                                        预算（元）<span class="text-danger">*</span>
+                                    </label>
+                                    <input type="number" class="form-control" id="budget"
+                                           placeholder="例如 5000" min="1000" max="100000">
+                                    <div class="form-text" id="budgetHint"></div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label for="purpose" class="form-label">
+                                        主要用途 <span class="text-danger">*</span>
+                                    </label>
+                                    <select class="form-select" id="purpose">
+                                        <option value="">请选择</option>
+                                        <option value="OFFICE">办公</option>
+                                        <option value="GAMING">游戏</option>
+                                        <option value="EDITING">剪辑</option>
+                                        <option value="GENERAL">通用</option>
+                                    </select>
+                                    <div class="form-text" id="purposeHint"></div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label for="resolution" class="form-label">目标分辨率</label>
+                                    <select class="form-select" id="resolution">
+                                        <option value="">不限</option>
+                                        <option value="FHD">1080P</option>
+                                        <option value="2K">2K</option>
+                                        <option value="4K">4K</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label d-block">包含显示器</label>
+                                    <div class="form-check form-switch mt-2">
+                                        <input class="form-check-input" type="checkbox" id="withMonitor" checked>
+                                        <label class="form-check-label" for="withMonitor" id="monitorLabel">
+                                            需要显示器
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="col-12">
+                                    <label for="extraNote" class="form-label">原始描述</label>
+                                    <textarea class="form-control" id="extraNote" rows="2" readonly></textarea>
+                                </div>
+                            </div>
+
+                            <div class="d-flex gap-2 mt-4">
+                                <button type="button" class="btn btn-outline-secondary" id="backBtn">
+                                    重新描述
+                                </button>
+                                <button type="submit" class="btn btn-primary flex-grow-1" id="confirmBtn">
+                                    确认并生成方案
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========== 第三步：方案结果 ========== -->
+    <section id="resultSection" class="d-none">
+        <div class="row justify-content-center">
+            <div class="col-12 col-lg-8">
+                <h2 class="h5 mb-3">为你挑选的方案</h2>
+                <div id="buildList" class="row g-3"></div>
+                <button type="button" class="btn btn-outline-secondary mt-4" id="restartBtn">
+                    换个需求
+                </button>
+            </div>
+        </div>
+    </section>
+
 </main>
 
 <footer class="container py-4 text-muted small border-top">
-    ZjGuide · 攒机指南 · 项目骨架 · 当前模块：AI 导购
+    ZjGuide · 攒机指南
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/ai.js}"></script>
 </body>
 </html>
