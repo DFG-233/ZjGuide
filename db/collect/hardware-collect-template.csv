@@ -1,0 +1,71 @@
+category,brand,model,perf_score,ref_price,status,compat_tags,params,aliases
+CPU,AMD,Ryzen 5 7500F,62,829.00,1,"{""socket"":""AM5"",""tdp"":65}","{""cores"":6,""threads"":12,""baseClockGhz"":3.7}",锐龙5 7500F|r5 7500F|7500f
+# ---------------------------------------------------------------------------
+# ZjGuide 硬件采集模板 v1.0（H01 交付物，2026-12-09）
+#
+# 用法：第 1 行是表头，不要改；第 2 行是示例行，正式采集时删掉或替换。
+#       向下逐行追加，一型号一行。带 # 前缀的行是说明，导入脚本必须跳过。
+# 编码：UTF-8，不带 BOM 最好；Excel 另存为「CSV UTF-8」会带 BOM，导入脚本需容忍。
+# 分隔：逗号。字段内有逗号或双引号时，整个字段用双引号包起来，
+#       字段内的双引号写成两个双引号（""socket""），这是 CSV 标准写法，不是笔误。
+# ---------------------------------------------------------------------------
+#
+# 一、列含义（与字段字典第 2 节、《H01 计划书》4.5 一致）
+#
+# category      九枚举之一：CPU / MOTHERBOARD / RAM / GPU / SSD / PSU / CASE / COOLER / MONITOR
+# brand         官方品牌标准写法，如 AMD、Intel、ASUS、微星、七彩虹、影驰
+# model         官方型号，与 brand 组合唯一；同一型号的不同版本算不同型号（DDR4/DDR5、8G/16G、MATX/ATX）
+# perf_score    0～100 整数，同类目内相对分（50=中档，80+=高端），禁止跨类目比较；不知道就留空
+# ref_price     元，两位小数；只在报价过期时降级使用；确实没有就留空，绝对不要填 0
+# status        1=在售，0=下架；必填
+# compat_tags   单行 JSON 对象，键名见下面第三节，只放兼容判断字段
+# params        单行 JSON 对象，只放详情页展示字段，不参与规则判断
+# aliases       2～3 个别名，用竖线 | 分隔，别名之间不要加空格
+#
+# 二、取值写法（写错会导致假的「不兼容」结论，比缺字段更危险）
+#
+# 字段              正确                         错误（一律拒收）
+# category          CPU                           cpu、主板、Mainboard
+# formFactor        ATX / MATX / ITX              M-ATX、Micro-ATX、mATX
+# memoryType        DDR4 / DDR5                   DDR 5、ddr5
+# interface         M2 / SATA                     M.2、NVMe、SATA3
+# resolution        1080P / 2K / 4K               1920x1080、2k
+# 报价平台          JD / TAOBAO / PDD             京东、淘宝、pdd
+#
+# 三、compat_tags 必填键（键名已冻结，加键必须先改字段字典并走 PR）
+#
+# CPU          socket（字符串）、tdp（整数 W）
+# MOTHERBOARD  socket、memoryType、formFactor、m2Slots（整数）
+# RAM          memoryType、capacityGb（整数，单条容量）
+# GPU          lengthMm（整数 mm）、tdp（整数 W）、powerConnector8pinCount（整数）
+# SSD          interface
+# PSU          wattage（整数 W）、pcie8pinCount（整数）
+# CASE         supportedFormFactors（字符串数组）、maxGpuLengthMm、maxCoolerHeightMm（整数 mm）
+# COOLER       supportedSockets（字符串数组）、heightMm（整数 mm）
+# MONITOR      resolution
+#
+# 显卡供电折算：12VHPWR / 12V-2x6 按 2 个等效 8pin 计；
+#               不需要外接供电的卡写 0（例：蓝宝石 RX 6400 白金版）。
+# 内存条数、硬盘数量不写进 compat_tags，用 build_item.qty 表示。
+#
+# 四、缺失就是缺失（字段字典第 6 节）
+#
+# 兼容字段不知道 → 不写这个键，不要写 0、""、"未知"、"约 231"
+# ref_price 没有   → 留空，不要填 0
+# perf_score 没有  → 留空，不要填 50 冒充中档
+# 某平台没报价     → price 表不出这行，不要用 ref_price 冒充平台报价
+#
+# 五、采集来源（只认这两类，其它渠道不得入库）
+#
+# 参数：厂商官网规格页（AMD / Intel / 华硕 / 技嘉 / 微星 / 七彩虹 / 影驰 / 先马 / 乔思伯等）
+# 价格：京东、淘宝/天猫、拼多多当日商品页；一个型号一个平台一行，不取「到手价」以外的估算值
+# 禁止：贴吧、知乎、AI 生成内容、比价聚合站的「历史最低价」直接当现价
+#
+# 六、常见采集错误（2026-12-09 核验四份参考资料后确认发生过，务必避开）
+#
+# 1. 把型号数字当参数：瓦尔基里 CQ125 高度是 155mm，不是 125mm
+# 2. 把 ATX 板的参数套到 MATX 同名板：B550M-A PRO 只有 1 个 M.2（2 个的是 B550-A PRO）
+# 3. 机箱支持板型漏项或多写：先马平头哥 M2 只支持 MATX/ITX，不支持 ATX
+# 4. 套装内存按整盒写容量：16GB(8G×2) 的单条容量是 8，不是 16
+# 5. 显卡长度取宣传口径：含挡板与不含挡板相差 10mm 以上，统一填不含挡板，需要时在 params 备注
+# 6. 沿用旧快照价格：内存与 SSD 在 2026 年波动极大，超过 6 小时必须重采
