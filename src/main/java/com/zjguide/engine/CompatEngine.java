@@ -23,7 +23,7 @@ import java.util.Set;
  *   <li>未选满九件时必须能给出「已知部分」的结论，不能把缺件当成通过。</li>
  * </ul>
  *
- * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）和 FR-CP-03（主板板型与机箱支持板型校验）；其余规则按编号逐条补齐。</p>
+ * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）和 FR-CP-04（显卡长度与机箱限长校验）；其余规则按编号逐条补齐。</p>
  */
 @Component
 public class CompatEngine {
@@ -31,6 +31,7 @@ public class CompatEngine {
     private static final String RULE_CPU_SOCKET = "FR-CP-01";
     private static final String RULE_MEMORY_TYPE = "FR-CP-02";
     private static final String RULE_FORM_FACTOR = "FR-CP-03";
+    private static final String RULE_GPU_LENGTH = "FR-CP-04";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 需求 FR-CP-01～11，共 11 条判定规则：7 block + 4 warn。 */
@@ -64,6 +65,7 @@ public class CompatEngine {
         results.add(checkCpuSocket(slots));
         results.add(checkMemoryType(slots));
         results.add(checkFormFactor(slots));
+        results.add(checkGpuLength(slots));
         return results;
     }
 
@@ -116,6 +118,50 @@ public class CompatEngine {
             return new CompatResult(RULE_FORM_FACTOR, CompatLevel.BLOCK, "主板板型与机箱支持板型不匹配");
         }
         return new CompatResult(RULE_FORM_FACTOR, CompatLevel.OK, "主板板型与机箱支持板型匹配");
+    }
+
+    private CompatResult checkGpuLength(Map<Slot, Hardware> slots) {
+        Hardware gpu = slots.get(Slot.GPU);
+        Hardware pcCase = slots.get(Slot.CASE);
+        if (gpu == null || pcCase == null) {
+            return new CompatResult(RULE_GPU_LENGTH, CompatLevel.WARN, "缺少显卡或机箱信息，无法判断");
+        }
+        Integer gpuLengthMm = readCompatInt(gpu, "lengthMm");
+        Integer maxGpuLengthMm = readCompatInt(pcCase, "maxGpuLengthMm");
+        if (gpuLengthMm == null || maxGpuLengthMm == null) {
+            return new CompatResult(RULE_GPU_LENGTH, CompatLevel.WARN, "显卡长度或机箱限长信息无法判断");
+        }
+        if (gpuLengthMm <= 0 || maxGpuLengthMm <= 0) {
+            return new CompatResult(RULE_GPU_LENGTH, CompatLevel.WARN, "显卡长度或机箱限长信息无效，无法判断");
+        }
+        if (gpuLengthMm > maxGpuLengthMm) {
+            return new CompatResult(RULE_GPU_LENGTH, CompatLevel.BLOCK, "显卡长度超出机箱限长");
+        }
+        return new CompatResult(RULE_GPU_LENGTH, CompatLevel.OK, "显卡长度未超出机箱限长");
+    }
+
+    private Integer readCompatInt(Hardware hardware, String key) {
+        String compatTags = hardware.getCompatTags();
+        if (compatTags == null || compatTags.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = MAPPER.readTree(compatTags);
+            if (node == null || !node.isObject()) {
+                return null;
+            }
+            JsonNode valueNode = node.get(key);
+            if (valueNode == null || valueNode.isNull()) {
+                return null;
+            }
+            String value = valueNode.asText().trim();
+            if (value.isEmpty()) {
+                return null;
+            }
+            return Integer.valueOf(value);
+        } catch (JsonProcessingException | NumberFormatException e) {
+            return null;
+        }
     }
 
     private String readCompatString(Hardware hardware, String key) {

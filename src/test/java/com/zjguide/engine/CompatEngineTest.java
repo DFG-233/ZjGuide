@@ -26,11 +26,12 @@ class CompatEngineTest {
     @Test
     void emptySelectionShouldNotReportOk() {
         List<CompatResult> results = engine.check(Map.of());
-        assertEquals(3, results.size());
+        assertEquals(4, results.size());
         assertTrue(results.stream().noneMatch(r -> r.level() == CompatLevel.OK), "缺件时不得给出通过结论");
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-01").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-02").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-03").level());
+        assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-04").level());
     }
 
     @Test
@@ -175,6 +176,102 @@ class CompatEngineTest {
         CompatResult result = resultByRuleCode(results, "FR-CP-03");
         assertEquals(CompatLevel.WARN, result.level());
         assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void shorterGpuShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"lengthMm\":\"230\"}"),
+                Slot.CASE, hardware("CASE", "{\"maxGpuLengthMm\":330}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-04");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void equalGpuLengthShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"lengthMm\":300}"),
+                Slot.CASE, hardware("CASE", "{\"maxGpuLengthMm\":300}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-04");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void longerGpuShouldBlock() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"lengthMm\":320}"),
+                Slot.CASE, hardware("CASE", "{\"maxGpuLengthMm\":300}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-04");
+        assertEquals(CompatLevel.BLOCK, result.level());
+        assertEquals("显卡长度超出机箱限长", result.message());
+    }
+
+    @Test
+    void missingGpuForLengthShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CASE, hardware("CASE", "{\"maxGpuLengthMm\":330}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-04");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingCaseForLengthShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"lengthMm\":230}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-04");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingGpuLengthKeyShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{}"),
+                Slot.CASE, hardware("CASE", "{\"maxGpuLengthMm\":330}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-04");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显卡长度或机箱限长信息无法判断", result.message());
+    }
+
+    @Test
+    void invalidGpuLengthShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"lengthMm\":\"abc\"}"),
+                Slot.CASE, hardware("CASE", "{\"maxGpuLengthMm\":330}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-04");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显卡长度或机箱限长信息无法判断", result.message());
+    }
+
+    @Test
+    void nonPositiveGpuLengthShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"lengthMm\":0}"),
+                Slot.CASE, hardware("CASE", "{\"maxGpuLengthMm\":330}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-04");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显卡长度或机箱限长信息无效，无法判断", result.message());
+    }
+
+    @Test
+    void invalidCaseLimitShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"lengthMm\":230}"),
+                Slot.CASE, hardware("CASE", "{\"maxGpuLengthMm\":null}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-04");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显卡长度或机箱限长信息无法判断", result.message());
+    }
+
+    @Test
+    void invalidJsonForGpuLengthShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "not-json"),
+                Slot.CASE, hardware("CASE", "{\"maxGpuLengthMm\":330}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-04");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显卡长度或机箱限长信息无法判断", result.message());
     }
 
     private CompatResult resultByRuleCode(List<CompatResult> results, String ruleCode) {
