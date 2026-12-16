@@ -8,6 +8,7 @@ import com.zjguide.domain.mapper.AiConfigMapper;
 import com.zjguide.service.ai.Purpose;
 import com.zjguide.service.ai.crypto.ApiKeyCipher;
 import com.zjguide.service.ai.dto.AiRequirement;
+import com.zjguide.service.ai.llm.LlmCallResult;
 import com.zjguide.service.ai.llm.LlmException;
 import com.zjguide.service.ai.llm.LlmRequest;
 import com.zjguide.service.ai.llm.LlmTransport;
@@ -71,18 +72,25 @@ public class LlmParser {
     }
 
     /**
-     * 用模型解析需求。
+     * 用模型解析需求（兼容便捷方法）。
      *
      * @return 解析结果；任何原因无法完成时返回 empty
      */
     public Optional<AiRequirement> parse(String text) {
+        return parseOutcome(text).requirement();
+    }
+
+    /**
+     * 用模型解析需求并返回调用元数据，供调用日志使用。
+     */
+    public LlmParseOutcome parseOutcome(String text) {
         if (!StringUtils.hasText(text)) {
-            return Optional.empty();
+            return LlmParseOutcome.failed(null, null, null, "输入为空");
         }
 
         Optional<AiConfig> configOpt = loadDefaultConfig();
         if (configOpt.isEmpty()) {
-            return Optional.empty();
+            return LlmParseOutcome.failed(null, null, null, "未配置默认模型");
         }
         AiConfig config = configOpt.get();
 
@@ -91,15 +99,16 @@ public class LlmParser {
             apiKey = apiKeyCipher.decrypt(config.getApiKeyCipher());
         } catch (IllegalStateException ex) {
             log.warn("无法解密 API Key，回退到规则解析：{}", ex.getMessage());
-            return Optional.empty();
+            return LlmParseOutcome.failed(null, null, null, "模型密钥不可用");
         }
         if (!StringUtils.hasText(apiKey)) {
-            return Optional.empty();
+            return LlmParseOutcome.failed(null, null, null, "未配置模型密钥");
         }
 
-        String raw;
+        long startedAt = System.nanoTime();
+        LlmCallResult callResult;
         try {
-            raw = transport.chat(new LlmRequest(
+            callResult = transport.chat(new LlmRequest(
                     config.getBaseUrl(),
                     apiKey,
                     config.getModel(),
@@ -111,10 +120,16 @@ public class LlmParser {
             // 只记录状态码与消息，异常本身不含密钥
             log.warn("模型调用失败，回退到规则解析：status={}, message={}",
                     ex.getStatusCode(), ex.getMessage());
-            return Optional.empty();
+            return LlmParseOutcome.failed(config.getModel(), null, (int) elapsedMillis(startedAt),
+                    safeErrorMessage(ex.getMessage(), "模型调用失败"));
         }
 
-        return validate(raw, text);
+        Integer latencyMs = (int) Math.max(0L, callResult.latencyMs());
+        Optional<AiRequirement> validated = validate(callResult.content(), text);
+        if (validated.isEmpty()) {
+            return LlmParseOutcome.failed(config.getModel(), callResult.tokens(), latencyMs, "模型返回非法 JSON");
+        }
+        return LlmParseOutcome.success(validated.get(), config.getModel(), callResult.tokens(), latencyMs);
     }
 
     /**
@@ -162,6 +177,22 @@ public class LlmParser {
         AiConfig config = configMapper.selectOne(
                 Wrappers.<AiConfig>lambdaQuery().eq(AiConfig::getIsDefault, 1).last("limit 1"));
         return Optional.ofNullable(config);
+    }
+
+    private long elapsedMillis(long startedAt) {
+        long elapsedNanos = System.nanoTime() - startedAt;
+        if (elapsedNanos <= 0) {
+            return 0L;
+        }
+        return elapsedNanos / 1_000_000L;
+    }
+
+    private String safeErrorMessage(String message, String fallback) {
+        if (!StringUtils.hasText(message)) {
+            return fallback;
+        }
+        String trimmed = message.trim();
+        return trimmed.length() > 500 ? trimmed.substring(0, 500) : trimmed;
     }
 
     /** 模型有时会把 JSON 包在代码块里，这里剥离出来。 */

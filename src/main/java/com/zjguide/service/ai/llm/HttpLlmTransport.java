@@ -31,7 +31,7 @@ public class HttpLlmTransport implements LlmTransport {
             .build();
 
     @Override
-    public String chat(LlmRequest request) throws LlmException {
+    public LlmCallResult chat(LlmRequest request) throws LlmException {
         String endpoint = normalize(request.baseUrl()) + "/v1/chat/completions";
 
         Map<String, Object> payload = Map.of(
@@ -58,6 +58,7 @@ public class HttpLlmTransport implements LlmTransport {
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build();
 
+        long startedAt = System.nanoTime();
         HttpResponse<String> response;
         try {
             response = client.send(httpRequest, HttpResponse.BodyHandlers.ofString());
@@ -66,6 +67,7 @@ public class HttpLlmTransport implements LlmTransport {
         } catch (Exception ex) {
             throw new LlmException("模型调用失败：" + ex.getClass().getSimpleName(), 0, ex);
         }
+        long latencyMs = elapsedMillis(startedAt);
 
         int status = response.statusCode();
         if (status < 200 || status >= 300) {
@@ -74,18 +76,48 @@ public class HttpLlmTransport implements LlmTransport {
             throw new LlmException("模型返回 HTTP " + status, status, null);
         }
 
+        return parseResponse(response.body(), latencyMs);
+    }
+
+    /** 解析 OpenAI 兼容响应体；不含密钥，可单独测试。 */
+    LlmCallResult parseResponse(String responseBody, long latencyMs) {
         try {
-            JsonNode root = objectMapper.readTree(response.body());
+            JsonNode root = objectMapper.readTree(responseBody);
             JsonNode content = root.path("choices").path(0).path("message").path("content");
             if (content.isMissingNode() || content.asText().isBlank()) {
                 throw new LlmException("模型返回内容为空");
             }
-            return content.asText();
+            Integer tokens = readTokens(root.get("usage"));
+            return new LlmCallResult(content.asText(), tokens, latencyMs);
         } catch (LlmException ex) {
             throw ex;
         } catch (Exception ex) {
             throw new LlmException("解析模型响应失败", 0, ex);
         }
+    }
+
+    /** usage.total_tokens 缺失或非法时返回 null，不猜测、不填 0。 */
+    private Integer readTokens(JsonNode usage) {
+        if (usage == null || usage.isNull()) {
+            return null;
+        }
+        JsonNode total = usage.get("total_tokens");
+        if (total == null || !total.isNumber()) {
+            return null;
+        }
+        long value = total.asLong();
+        if (value < 0 || value > Integer.MAX_VALUE) {
+            return null;
+        }
+        return (int) value;
+    }
+
+    private long elapsedMillis(long startedAt) {
+        long elapsedNanos = System.nanoTime() - startedAt;
+        if (elapsedNanos <= 0) {
+            return 0L;
+        }
+        return elapsedNanos / 1_000_000L;
     }
 
     /** 去掉尾部斜杠，避免拼出双斜杠。 */
