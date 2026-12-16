@@ -23,7 +23,7 @@ import java.util.Set;
  *   <li>未选满九件时必须能给出「已知部分」的结论，不能把缺件当成通过。</li>
  * </ul>
  *
- * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）、FR-CP-04（显卡长度与机箱限长校验）、FR-CP-05（散热器高度与机箱限高校验）、FR-CP-06（散热器支持插槽校验）、FR-CP-07（电源功率校验）、FR-CP-08（电源 8pin 供电提醒）和 FR-CP-09（显示器分辨率与显卡性能匹配提醒）；其余规则按编号逐条补齐。</p>
+ * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）、FR-CP-04（显卡长度与机箱限长校验）、FR-CP-05（散热器高度与机箱限高校验）、FR-CP-06（散热器支持插槽校验）、FR-CP-07（电源功率校验）、FR-CP-08（电源 8pin 供电提醒）、FR-CP-09（显示器分辨率与显卡性能匹配提醒）和 FR-CP-10（内存双通道建议）；其余规则按编号逐条补齐。</p>
  */
 @Component
 public class CompatEngine {
@@ -37,6 +37,7 @@ public class CompatEngine {
     private static final String RULE_PSU_POWER = "FR-CP-07";
     private static final String RULE_PSU_8PIN = "FR-CP-08";
     private static final String RULE_MONITOR_PERFORMANCE = "FR-CP-09";
+    private static final String RULE_DUAL_CHANNEL = "FR-CP-10";
     /** 种子规则阈值：2K/4K 最低显卡性能分，均为 0；按 minScore 字面语义比较。 */
     private static final int MIN_SCORE_2K = 0;
     private static final int MIN_SCORE_4K = 0;
@@ -79,6 +80,7 @@ public class CompatEngine {
         results.add(checkPsuPower(slots));
         results.add(checkPsu8Pin(slots));
         results.add(checkMonitorPerformance(slots));
+        results.add(checkDualChannel(slots, quantities));
         return results;
     }
 
@@ -265,6 +267,22 @@ public class CompatEngine {
         }
         return new CompatResult(RULE_MONITOR_PERFORMANCE, CompatLevel.OK,
                 "显卡性能满足 " + resolution + " 分辨率");
+    }
+
+    private CompatResult checkDualChannel(Map<Slot, Hardware> slots, Map<Slot, Integer> quantities) {
+        Hardware ram = slots.get(Slot.RAM);
+        if (ram == null) {
+            return new CompatResult(RULE_DUAL_CHANNEL, CompatLevel.WARN, "未选择内存，FR-CP-10 不触发");
+        }
+        Integer qty = quantities == null ? null : quantities.get(Slot.RAM);
+        int ramCount = qty == null ? 1 : qty;
+        if (ramCount <= 0) {
+            return new CompatResult(RULE_DUAL_CHANNEL, CompatLevel.WARN, "内存条数信息无效，无法判断");
+        }
+        if (ramCount == 1) {
+            return new CompatResult(RULE_DUAL_CHANNEL, CompatLevel.WARN, "建议使用两条内存组建双通道");
+        }
+        return new CompatResult(RULE_DUAL_CHANNEL, CompatLevel.OK, "已使用两条及以上内存，已组成双通道");
     }
 
     private Integer readCompatInt(Hardware hardware, String key) {
