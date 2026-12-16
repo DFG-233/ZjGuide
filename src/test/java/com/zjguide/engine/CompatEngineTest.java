@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * FR-CP-01、FR-CP-02、FR-CP-03、FR-CP-04、FR-CP-05 与 FR-CP-06 兼容规则测试。
+ * FR-CP-01、FR-CP-02、FR-CP-03、FR-CP-04、FR-CP-05、FR-CP-06 与 FR-CP-07 兼容规则测试。
  */
 class CompatEngineTest {
 
@@ -26,7 +26,7 @@ class CompatEngineTest {
     @Test
     void emptySelectionShouldNotReportOk() {
         List<CompatResult> results = engine.check(Map.of());
-        assertEquals(6, results.size());
+        assertEquals(7, results.size());
         assertTrue(results.stream().noneMatch(r -> r.level() == CompatLevel.OK), "缺件时不得给出通过结论");
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-01").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-02").level());
@@ -34,6 +34,7 @@ class CompatEngineTest {
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-04").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-05").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-06").level());
+        assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-07").level());
     }
 
     @Test
@@ -446,6 +447,110 @@ class CompatEngineTest {
         CompatResult result = resultByRuleCode(results, "FR-CP-06");
         assertEquals(CompatLevel.WARN, result.level());
         assertEquals("CPU 插槽或散热器支持插槽信息无法判断", result.message());
+    }
+
+    @Test
+    void sufficientPsuShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"tdp\":65}"),
+                Slot.GPU, hardware("GPU", "{\"tdp\":145}"),
+                Slot.PSU, hardware("PSU", "{\"wattage\":650}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-07");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void exactRequiredPowerShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"tdp\":65}"),
+                Slot.GPU, hardware("GPU", "{\"tdp\":145}"),
+                Slot.PSU, hardware("PSU", "{\"wattage\":405}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-07");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void insufficientPsuShouldBlock() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"tdp\":65}"),
+                Slot.GPU, hardware("GPU", "{\"tdp\":145}"),
+                Slot.PSU, hardware("PSU", "{\"wattage\":400}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-07");
+        assertEquals(CompatLevel.BLOCK, result.level());
+        assertEquals("电源功率不足以支撑整机功耗", result.message());
+    }
+
+    @Test
+    void oddRequiredPowerShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"tdp\":65}"),
+                Slot.GPU, hardware("GPU", "{\"tdp\":120}"),
+                Slot.PSU, hardware("PSU", "{\"wattage\":368}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-07");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void missingCpuForPowerShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"tdp\":145}"),
+                Slot.PSU, hardware("PSU", "{\"wattage\":650}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-07");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingGpuForPowerShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"tdp\":65}"),
+                Slot.PSU, hardware("PSU", "{\"wattage\":650}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-07");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingPsuForPowerShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"tdp\":65}"),
+                Slot.GPU, hardware("GPU", "{\"tdp\":145}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-07");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingTdpKeyShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{}"),
+                Slot.GPU, hardware("GPU", "{\"tdp\":145}"),
+                Slot.PSU, hardware("PSU", "{\"wattage\":650}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-07");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("CPU/GPU TDP 或电源功率信息无法判断", result.message());
+    }
+
+    @Test
+    void stringTdpShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"tdp\":\"65\"}"),
+                Slot.GPU, hardware("GPU", "{\"tdp\":145}"),
+                Slot.PSU, hardware("PSU", "{\"wattage\":650}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-07");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("CPU/GPU TDP 或电源功率信息无法判断", result.message());
+    }
+
+    @Test
+    void nonPositiveWattageShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"tdp\":65}"),
+                Slot.GPU, hardware("GPU", "{\"tdp\":145}"),
+                Slot.PSU, hardware("PSU", "{\"wattage\":0}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-07");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("CPU/GPU TDP 或电源功率信息无效，无法判断", result.message());
     }
 
     private CompatResult resultByRuleCode(List<CompatResult> results, String ruleCode) {
