@@ -1,0 +1,25 @@
+package com.zjguide.web.admin;
+
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+
+/**
+ * 管理后台页面入口（A06）。
+ *
+ * <p>按项目约定新增页面使用真实控制器而非 addViewController，确保公共导航栏可拿到 currentUser。</p>
+ */
+@Controller
+public class AdminPageController {
+
+    @GetMapping("/admin")
+    public String adminHome() {
+        return "redirect:/admin/ai-config";
+    }
+
+    @GetMapping("/admin/ai-config")
+    public String aiConfigPage(Model model) {
+        model.addAttribute("pageTitle", "AI 配置管理");
+        return "admin/ai-config";
+    }
+}

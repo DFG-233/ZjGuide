@@ -95,10 +95,11 @@ class AdminInterceptorTest {
                 .andExpect(content().string(containsString("\"code\":403")));
     }
 
-    /** 管理员可以进入（当前无管理控制器，预期 404 而不是 401/403）。 */
+    /** 管理员访问 /admin：由 AdminPageController 重定向到 AI 配置页（A06）。 */
     @Test
     void adminShouldPassInterceptor() throws Exception {
         mockMvc.perform(get("/admin").session(adminSession))
-                .andExpect(status().isNotFound());
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/admin/ai-config"));
     }
 }
