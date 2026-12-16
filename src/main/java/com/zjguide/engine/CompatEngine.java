@@ -23,7 +23,7 @@ import java.util.Set;
  *   <li>未选满九件时必须能给出「已知部分」的结论，不能把缺件当成通过。</li>
  * </ul>
  *
- * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）、FR-CP-04（显卡长度与机箱限长校验）、FR-CP-05（散热器高度与机箱限高校验）和 FR-CP-06（散热器支持插槽校验）；其余规则按编号逐条补齐。</p>
+ * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）、FR-CP-04（显卡长度与机箱限长校验）、FR-CP-05（散热器高度与机箱限高校验）、FR-CP-06（散热器支持插槽校验）和 FR-CP-07（电源功率校验）；其余规则按编号逐条补齐。</p>
  */
 @Component
 public class CompatEngine {
@@ -34,6 +34,7 @@ public class CompatEngine {
     private static final String RULE_GPU_LENGTH = "FR-CP-04";
     private static final String RULE_COOLER_HEIGHT = "FR-CP-05";
     private static final String RULE_COOLER_SOCKET = "FR-CP-06";
+    private static final String RULE_PSU_POWER = "FR-CP-07";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 需求 FR-CP-01～11，共 11 条判定规则：7 block + 4 warn。 */
@@ -70,6 +71,7 @@ public class CompatEngine {
         results.add(checkGpuLength(slots));
         results.add(checkCoolerHeight(slots));
         results.add(checkCoolerSocket(slots));
+        results.add(checkPsuPower(slots));
         return results;
     }
 
@@ -179,6 +181,31 @@ public class CompatEngine {
             return new CompatResult(RULE_COOLER_SOCKET, CompatLevel.BLOCK, "散热器不支持当前 CPU 插槽");
         }
         return new CompatResult(RULE_COOLER_SOCKET, CompatLevel.OK, "散热器支持当前 CPU 插槽");
+    }
+
+    private CompatResult checkPsuPower(Map<Slot, Hardware> slots) {
+        Hardware cpu = slots.get(Slot.CPU);
+        Hardware gpu = slots.get(Slot.GPU);
+        Hardware psu = slots.get(Slot.PSU);
+        if (cpu == null || gpu == null || psu == null) {
+            return new CompatResult(RULE_PSU_POWER, CompatLevel.WARN, "缺少 CPU、显卡或电源信息，无法判断");
+        }
+        Integer cpuTdp = readCompatInt(cpu, "tdp");
+        Integer gpuTdp = readCompatInt(gpu, "tdp");
+        Integer wattage = readCompatInt(psu, "wattage");
+        if (cpuTdp == null || gpuTdp == null || wattage == null) {
+            return new CompatResult(RULE_PSU_POWER, CompatLevel.WARN, "CPU/GPU TDP 或电源功率信息无法判断");
+        }
+        if (cpuTdp <= 0 || gpuTdp <= 0 || wattage <= 0) {
+            return new CompatResult(RULE_PSU_POWER, CompatLevel.WARN, "CPU/GPU TDP 或电源功率信息无效，无法判断");
+        }
+        long estimatedWatt = (long) cpuTdp + gpuTdp + 60;
+        long requiredTwice = 3L * estimatedWatt;
+        long suppliedTwice = 2L * wattage;
+        if (suppliedTwice < requiredTwice) {
+            return new CompatResult(RULE_PSU_POWER, CompatLevel.BLOCK, "电源功率不足以支撑整机功耗");
+        }
+        return new CompatResult(RULE_PSU_POWER, CompatLevel.OK, "电源功率满足整机功耗");
     }
 
     private Integer readCompatInt(Hardware hardware, String key) {
