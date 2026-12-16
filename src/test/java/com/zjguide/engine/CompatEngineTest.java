@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * FR-CP-01、FR-CP-02、FR-CP-03、FR-CP-04、FR-CP-05、FR-CP-06 与 FR-CP-07 兼容规则测试。
+ * FR-CP-01、FR-CP-02、FR-CP-03、FR-CP-04、FR-CP-05、FR-CP-06、FR-CP-07 与 FR-CP-08 兼容规则测试。
  */
 class CompatEngineTest {
 
@@ -26,7 +26,7 @@ class CompatEngineTest {
     @Test
     void emptySelectionShouldNotReportOk() {
         List<CompatResult> results = engine.check(Map.of());
-        assertEquals(7, results.size());
+        assertEquals(8, results.size());
         assertTrue(results.stream().noneMatch(r -> r.level() == CompatLevel.OK), "缺件时不得给出通过结论");
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-01").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-02").level());
@@ -35,6 +35,7 @@ class CompatEngineTest {
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-05").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-06").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-07").level());
+        assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-08").level());
     }
 
     @Test
@@ -551,6 +552,82 @@ class CompatEngineTest {
         CompatResult result = resultByRuleCode(results, "FR-CP-07");
         assertEquals(CompatLevel.WARN, result.level());
         assertEquals("CPU/GPU TDP 或电源功率信息无效，无法判断", result.message());
+    }
+
+    @Test
+    void enoughPsu8PinShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"powerConnector8pinCount\":1}"),
+                Slot.PSU, hardware("PSU", "{\"pcie8pinCount\":2}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-08");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void equalPsu8PinShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"powerConnector8pinCount\":2}"),
+                Slot.PSU, hardware("PSU", "{\"pcie8pinCount\":2}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-08");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void insufficientPsu8PinShouldWarn() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"powerConnector8pinCount\":1}"),
+                Slot.PSU, hardware("PSU", "{\"pcie8pinCount\":0}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-08");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("电源 8pin 供电接口数量不足", result.message());
+    }
+
+    @Test
+    void zeroRequired8PinShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"powerConnector8pinCount\":0}"),
+                Slot.PSU, hardware("PSU", "{\"pcie8pinCount\":0}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-08");
+        assertEquals(CompatLevel.OK, result.level());
+        assertEquals("显卡不需要外接 8pin 供电", result.message());
+    }
+
+    @Test
+    void missingGpuFor8PinShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.PSU, hardware("PSU", "{\"pcie8pinCount\":2}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-08");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingPsuFor8PinShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"powerConnector8pinCount\":1}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-08");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void string8PinCountShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"powerConnector8pinCount\":\"1\"}"),
+                Slot.PSU, hardware("PSU", "{\"pcie8pinCount\":2}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-08");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显卡或电源 8pin 供电信息无法判断", result.message());
+    }
+
+    @Test
+    void negative8PinCountShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"powerConnector8pinCount\":1}"),
+                Slot.PSU, hardware("PSU", "{\"pcie8pinCount\":-1}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-08");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显卡或电源 8pin 供电信息无效，无法判断", result.message());
     }
 
     private CompatResult resultByRuleCode(List<CompatResult> results, String ruleCode) {
