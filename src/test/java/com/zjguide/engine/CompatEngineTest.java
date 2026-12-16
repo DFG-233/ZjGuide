@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * FR-CP-01、FR-CP-02、FR-CP-03、FR-CP-04、FR-CP-05、FR-CP-06、FR-CP-07、FR-CP-08 与 FR-CP-09 兼容规则测试。
+ * FR-CP-01～FR-CP-11 兼容规则测试。
  */
 class CompatEngineTest {
 
@@ -26,7 +26,7 @@ class CompatEngineTest {
     @Test
     void emptySelectionShouldNotReportOk() {
         List<CompatResult> results = engine.check(Map.of());
-        assertEquals(9, results.size());
+        assertEquals(11, results.size());
         assertTrue(results.stream().noneMatch(r -> r.level() == CompatLevel.OK), "缺件时不得给出通过结论");
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-01").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-02").level());
@@ -37,6 +37,8 @@ class CompatEngineTest {
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-07").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-08").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-09").level());
+        assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-10").level());
+        assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-11").level());
     }
 
     @Test
@@ -734,6 +736,196 @@ class CompatEngineTest {
         CompatResult result = resultByRuleCode(results, "FR-CP-09");
         assertEquals(CompatLevel.WARN, result.level());
         assertEquals("显卡性能分信息无效，无法判断", result.message());
+    }
+
+    @Test
+    void singleRamShouldWarnDualChannel() {
+        List<CompatResult> results = engine.check(
+                Map.of(Slot.RAM, hardware("RAM", "{\"memoryType\":\"DDR5\"}")),
+                Map.of(Slot.RAM, 1));
+        CompatResult result = resultByRuleCode(results, "FR-CP-10");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("建议使用两条内存组建双通道", result.message());
+    }
+
+    @Test
+    void twoRamShouldPassDualChannel() {
+        List<CompatResult> results = engine.check(
+                Map.of(Slot.RAM, hardware("RAM", "{\"memoryType\":\"DDR5\"}")),
+                Map.of(Slot.RAM, 2));
+        CompatResult result = resultByRuleCode(results, "FR-CP-10");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void fourRamShouldPassDualChannel() {
+        List<CompatResult> results = engine.check(
+                Map.of(Slot.RAM, hardware("RAM", "{\"memoryType\":\"DDR5\"}")),
+                Map.of(Slot.RAM, 4));
+        CompatResult result = resultByRuleCode(results, "FR-CP-10");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void missingQuantityDefaultsToOneShouldWarn() {
+        List<CompatResult> results = engine.check(
+                Map.of(Slot.RAM, hardware("RAM", "{\"memoryType\":\"DDR5\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-10");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("建议使用两条内存组建双通道", result.message());
+    }
+
+    @Test
+    void zeroRamQuantityShouldNotReportOk() {
+        List<CompatResult> results = engine.check(
+                Map.of(Slot.RAM, hardware("RAM", "{\"memoryType\":\"DDR5\"}")),
+                Map.of(Slot.RAM, 0));
+        CompatResult result = resultByRuleCode(results, "FR-CP-10");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("内存条数信息无效，无法判断", result.message());
+    }
+
+    @Test
+    void negativeRamQuantityShouldNotReportOk() {
+        List<CompatResult> results = engine.check(
+                Map.of(Slot.RAM, hardware("RAM", "{\"memoryType\":\"DDR5\"}")),
+                Map.of(Slot.RAM, -1));
+        CompatResult result = resultByRuleCode(results, "FR-CP-10");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("内存条数信息无效，无法判断", result.message());
+    }
+
+    @Test
+    void missingRamShouldWarnNotOk() {
+        List<CompatResult> results = engine.check(Map.of());
+        CompatResult result = resultByRuleCode(results, "FR-CP-10");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("不触发"));
+    }
+
+    @Test
+    void enoughM2SlotsShouldPass() {
+        List<CompatResult> results = engine.check(
+                Map.of(
+                        Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"m2Slots\":2}"),
+                        Slot.SSD, hardware("SSD", "{\"interface\":\"M2\"}")),
+                Map.of(Slot.SSD, 1));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void equalM2SlotsShouldPass() {
+        List<CompatResult> results = engine.check(
+                Map.of(
+                        Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"m2Slots\":2}"),
+                        Slot.SSD, hardware("SSD", "{\"interface\":\"M2\"}")),
+                Map.of(Slot.SSD, 2));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void insufficientM2SlotsShouldWarn() {
+        List<CompatResult> results = engine.check(
+                Map.of(
+                        Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"m2Slots\":1}"),
+                        Slot.SSD, hardware("SSD", "{\"interface\":\"M2\"}")),
+                Map.of(Slot.SSD, 2));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("主板 M.2 接口数量少于固态数量", result.message());
+    }
+
+    @Test
+    void sataSsdShouldNotCount() {
+        List<CompatResult> results = engine.check(
+                Map.of(
+                        Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"m2Slots\":1}"),
+                        Slot.SSD, hardware("SSD", "{\"interface\":\"SATA\"}")),
+                Map.of(Slot.SSD, 3));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.OK, result.level());
+        assertEquals("固态为 SATA 接口，不占用 M.2 接口", result.message());
+    }
+
+    @Test
+    void missingQuantityDefaultsToOneShouldPassForM2() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"m2Slots\":1}"),
+                Slot.SSD, hardware("SSD", "{\"interface\":\"M2\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void missingMotherboardForM2ShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.SSD, hardware("SSD", "{\"interface\":\"M2\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingSsdForM2ShouldWarnNotOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"m2Slots\":2}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("不触发"));
+    }
+
+    @Test
+    void missingM2SlotsKeyShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{}"),
+                Slot.SSD, hardware("SSD", "{\"interface\":\"M2\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("主板 M.2 接口数量信息无法判断", result.message());
+    }
+
+    @Test
+    void invalidM2SlotsShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"m2Slots\":-1}"),
+                Slot.SSD, hardware("SSD", "{\"interface\":\"M2\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("主板 M.2 接口数量信息无效，无法判断", result.message());
+    }
+
+    @Test
+    void missingInterfaceShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"m2Slots\":2}"),
+                Slot.SSD, hardware("SSD", "{}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("固态接口信息无法判断", result.message());
+    }
+
+    @Test
+    void invalidInterfaceShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"m2Slots\":2}"),
+                Slot.SSD, hardware("SSD", "{\"interface\":\"NvMe\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("固态接口信息无效，无法判断", result.message());
+    }
+
+    @Test
+    void zeroSsdQuantityShouldNotReportOk() {
+        List<CompatResult> results = engine.check(
+                Map.of(
+                        Slot.MOTHERBOARD, hardware("MOTHERBOARD", "{\"m2Slots\":2}"),
+                        Slot.SSD, hardware("SSD", "{\"interface\":\"M2\"}")),
+                Map.of(Slot.SSD, 0));
+        CompatResult result = resultByRuleCode(results, "FR-CP-11");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("固态数量信息无效，无法判断", result.message());
     }
 
     private CompatResult resultByRuleCode(List<CompatResult> results, String ruleCode) {
