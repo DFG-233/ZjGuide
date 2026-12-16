@@ -23,7 +23,7 @@ import java.util.Set;
  *   <li>未选满九件时必须能给出「已知部分」的结论，不能把缺件当成通过。</li>
  * </ul>
  *
- * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）和 FR-CP-04（显卡长度与机箱限长校验）；其余规则按编号逐条补齐。</p>
+ * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）、FR-CP-04（显卡长度与机箱限长校验）和 FR-CP-05（散热器高度与机箱限高校验）；其余规则按编号逐条补齐。</p>
  */
 @Component
 public class CompatEngine {
@@ -32,6 +32,7 @@ public class CompatEngine {
     private static final String RULE_MEMORY_TYPE = "FR-CP-02";
     private static final String RULE_FORM_FACTOR = "FR-CP-03";
     private static final String RULE_GPU_LENGTH = "FR-CP-04";
+    private static final String RULE_COOLER_HEIGHT = "FR-CP-05";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 需求 FR-CP-01～11，共 11 条判定规则：7 block + 4 warn。 */
@@ -66,6 +67,7 @@ public class CompatEngine {
         results.add(checkMemoryType(slots));
         results.add(checkFormFactor(slots));
         results.add(checkGpuLength(slots));
+        results.add(checkCoolerHeight(slots));
         return results;
     }
 
@@ -138,6 +140,26 @@ public class CompatEngine {
             return new CompatResult(RULE_GPU_LENGTH, CompatLevel.BLOCK, "显卡长度超出机箱限长");
         }
         return new CompatResult(RULE_GPU_LENGTH, CompatLevel.OK, "显卡长度未超出机箱限长");
+    }
+
+    private CompatResult checkCoolerHeight(Map<Slot, Hardware> slots) {
+        Hardware cooler = slots.get(Slot.COOLER);
+        Hardware pcCase = slots.get(Slot.CASE);
+        if (cooler == null || pcCase == null) {
+            return new CompatResult(RULE_COOLER_HEIGHT, CompatLevel.WARN, "缺少散热器或机箱信息，无法判断");
+        }
+        Integer coolerHeightMm = readCompatInt(cooler, "heightMm");
+        Integer maxCoolerHeightMm = readCompatInt(pcCase, "maxCoolerHeightMm");
+        if (coolerHeightMm == null || maxCoolerHeightMm == null) {
+            return new CompatResult(RULE_COOLER_HEIGHT, CompatLevel.WARN, "散热器高度或机箱限高信息无法判断");
+        }
+        if (coolerHeightMm <= 0 || maxCoolerHeightMm <= 0) {
+            return new CompatResult(RULE_COOLER_HEIGHT, CompatLevel.WARN, "散热器高度或机箱限高信息无效，无法判断");
+        }
+        if (coolerHeightMm > maxCoolerHeightMm) {
+            return new CompatResult(RULE_COOLER_HEIGHT, CompatLevel.BLOCK, "散热器高度超过机箱限高");
+        }
+        return new CompatResult(RULE_COOLER_HEIGHT, CompatLevel.OK, "散热器高度未超出机箱限高");
     }
 
     private Integer readCompatInt(Hardware hardware, String key) {

@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * FR-CP-01、FR-CP-02、FR-CP-03 与 FR-CP-04 兼容规则测试。
+ * FR-CP-01、FR-CP-02、FR-CP-03、FR-CP-04 与 FR-CP-05 兼容规则测试。
  */
 class CompatEngineTest {
 
@@ -26,12 +26,13 @@ class CompatEngineTest {
     @Test
     void emptySelectionShouldNotReportOk() {
         List<CompatResult> results = engine.check(Map.of());
-        assertEquals(4, results.size());
+        assertEquals(5, results.size());
         assertTrue(results.stream().noneMatch(r -> r.level() == CompatLevel.OK), "缺件时不得给出通过结论");
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-01").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-02").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-03").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-04").level());
+        assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-05").level());
     }
 
     @Test
@@ -282,6 +283,92 @@ class CompatEngineTest {
         CompatResult result = resultByRuleCode(results, "FR-CP-04");
         assertEquals(CompatLevel.WARN, result.level());
         assertEquals("显卡长度或机箱限长信息无法判断", result.message());
+    }
+
+    @Test
+    void shorterCoolerShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.COOLER, hardware("COOLER", "{\"heightMm\":155}"),
+                Slot.CASE, hardware("CASE", "{\"maxCoolerHeightMm\":160}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-05");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void equalCoolerHeightShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.COOLER, hardware("COOLER", "{\"heightMm\":160}"),
+                Slot.CASE, hardware("CASE", "{\"maxCoolerHeightMm\":160}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-05");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void tallerCoolerShouldBlock() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.COOLER, hardware("COOLER", "{\"heightMm\":160}"),
+                Slot.CASE, hardware("CASE", "{\"maxCoolerHeightMm\":158}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-05");
+        assertEquals(CompatLevel.BLOCK, result.level());
+        assertEquals("散热器高度超过机箱限高", result.message());
+    }
+
+    @Test
+    void missingCoolerForHeightShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CASE, hardware("CASE", "{\"maxCoolerHeightMm\":160}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-05");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingCaseForHeightShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.COOLER, hardware("COOLER", "{\"heightMm\":155}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-05");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingCoolerHeightKeyShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.COOLER, hardware("COOLER", "{}"),
+                Slot.CASE, hardware("CASE", "{\"maxCoolerHeightMm\":160}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-05");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("散热器高度或机箱限高信息无法判断", result.message());
+    }
+
+    @Test
+    void stringCoolerHeightShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.COOLER, hardware("COOLER", "{\"heightMm\":\"155\"}"),
+                Slot.CASE, hardware("CASE", "{\"maxCoolerHeightMm\":160}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-05");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("散热器高度或机箱限高信息无法判断", result.message());
+    }
+
+    @Test
+    void nonPositiveCaseLimitShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.COOLER, hardware("COOLER", "{\"heightMm\":155}"),
+                Slot.CASE, hardware("CASE", "{\"maxCoolerHeightMm\":0}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-05");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("散热器高度或机箱限高信息无效，无法判断", result.message());
+    }
+
+    @Test
+    void invalidJsonForCoolerHeightShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.COOLER, hardware("COOLER", "not-json"),
+                Slot.CASE, hardware("CASE", "{\"maxCoolerHeightMm\":160}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-05");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("散热器高度或机箱限高信息无法判断", result.message());
     }
 
     private CompatResult resultByRuleCode(List<CompatResult> results, String ruleCode) {
