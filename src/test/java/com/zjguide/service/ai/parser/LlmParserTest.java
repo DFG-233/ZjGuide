@@ -5,6 +5,7 @@ import com.zjguide.domain.mapper.AiConfigMapper;
 import com.zjguide.service.ai.Purpose;
 import com.zjguide.service.ai.crypto.ApiKeyCipher;
 import com.zjguide.service.ai.dto.AiRequirement;
+import com.zjguide.service.ai.llm.LlmCallResult;
 import com.zjguide.service.ai.llm.LlmException;
 import com.zjguide.service.ai.llm.LlmRequest;
 import com.zjguide.service.ai.llm.LlmTransport;
@@ -57,9 +58,13 @@ class LlmParserTest {
         configMapper.insert(config);
     }
 
-    /** 构造使用指定 transport 的解析器。 */
+    /** 构造使用指定 transport 的解析器（无 tokens/延迟元数据的便捷写法）。 */
     private LlmParser parserWith(Function<LlmRequest, String> behavior) {
-        LlmTransport transport = request -> behavior.apply(request);
+        return parserWithCall(request -> new LlmCallResult(behavior.apply(request), null, 0L));
+    }
+
+    private LlmParser parserWithCall(Function<LlmRequest, LlmCallResult> behavior) {
+        LlmTransport transport = behavior::apply;
         return new LlmParser(configMapper, cipherWithSecret(), transport);
     }
 
@@ -225,5 +230,81 @@ class LlmParserTest {
         LlmParser parser = parserWith(req -> "");
 
         assertTrue(parser.parse("测试").isEmpty());
+    }
+
+    // ---------- A05 调用元数据 ----------
+
+    @Test
+    void noConfigOutcomeShouldCarryReason() {
+        LlmParser parser = parserWith(req -> {
+            throw new AssertionError("无配置时不应调用模型");
+        });
+
+        LlmParseOutcome outcome = parser.parseOutcome("5000办公电脑");
+
+        assertTrue(outcome.requirement().isEmpty());
+        assertNull(outcome.model());
+        assertNull(outcome.tokens());
+        assertNull(outcome.latencyMs());
+        assertEquals("未配置默认模型", outcome.errorMessage());
+    }
+
+    @Test
+    void noKeyOutcomeShouldCarryReason() {
+        saveDefaultConfig("sk-test");
+        LlmParser parser = new LlmParser(configMapper, new ApiKeyCipher(""), req -> {
+            throw new AssertionError("无可用密钥时不应调用模型");
+        });
+
+        LlmParseOutcome outcome = parser.parseOutcome("5000办公");
+
+        assertTrue(outcome.requirement().isEmpty());
+        assertNull(outcome.model());
+        assertEquals("模型密钥不可用", outcome.errorMessage());
+    }
+
+    @Test
+    void successfulOutcomeShouldCarryModelTokensAndLatency() {
+        saveDefaultConfig("sk-test");
+        LlmParser parser = parserWithCall(req -> new LlmCallResult(
+                "{\"budget\":5000,\"purpose\":\"OFFICE\",\"confidence\":0.9}", 120, 345L));
+
+        LlmParseOutcome outcome = parser.parseOutcome("5000办公");
+
+        assertTrue(outcome.requirement().isPresent());
+        assertEquals("test-model", outcome.model());
+        assertEquals(120, outcome.tokens());
+        assertEquals(345, outcome.latencyMs());
+        assertNull(outcome.errorMessage());
+    }
+
+    @Test
+    void invalidJsonOutcomeShouldKeepCallMetadataAndReason() {
+        saveDefaultConfig("sk-test");
+        LlmParser parser = parserWithCall(req -> new LlmCallResult("我不是 JSON", 80, 210L));
+
+        LlmParseOutcome outcome = parser.parseOutcome("测试");
+
+        assertTrue(outcome.requirement().isEmpty());
+        assertEquals("test-model", outcome.model());
+        assertEquals(80, outcome.tokens());
+        assertEquals(210, outcome.latencyMs());
+        assertEquals("模型返回非法 JSON", outcome.errorMessage());
+    }
+
+    @Test
+    void transportExceptionOutcomeShouldCarryModelLatencyAndReason() {
+        saveDefaultConfig("sk-test");
+        LlmParser parser = parserWith(req -> {
+            throw new LlmException("模型返回 HTTP 401", 401, null);
+        });
+
+        LlmParseOutcome outcome = parser.parseOutcome("5000办公");
+
+        assertTrue(outcome.requirement().isEmpty());
+        assertEquals("test-model", outcome.model());
+        assertNull(outcome.tokens());
+        assertTrue(outcome.latencyMs() != null && outcome.latencyMs() >= 0);
+        assertEquals("模型返回 HTTP 401", outcome.errorMessage());
     }
 }

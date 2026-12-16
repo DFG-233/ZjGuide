@@ -5,6 +5,7 @@ import com.zjguide.common.ErrorCode;
 import com.zjguide.service.ai.dto.AiRecommendRequest;
 import com.zjguide.service.ai.dto.AiRecommendResponse;
 import com.zjguide.service.ai.dto.AiRequirement;
+import com.zjguide.service.ai.parser.LlmParseOutcome;
 import com.zjguide.service.ai.parser.LlmParser;
 import com.zjguide.service.ai.parser.ParseResult;
 import com.zjguide.service.ai.parser.RuleBasedParser;
@@ -15,7 +16,6 @@ import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * AI 推荐编排服务。
@@ -25,6 +25,9 @@ import java.util.Optional;
  * <h2>解析策略（A02）</h2>
  * <p>优先用模型解析（{@link LlmParser}），不可用时回退到规则解析（{@link RuleBasedParser}）。
  * 回退发生时由 {@link ParseResult#fallback()} 显式标记，响应层据此设置 fallback 提示（A03）。</p>
+ *
+ * <h2>调用日志（A05）</h2>
+ * <p>每个已登录推荐请求写一条 {@code ai_call_log}：模型、tokens、延迟、状态、错误信息与结构化需求。</p>
  */
 @Service
 public class AiRecommendationService {
@@ -37,6 +40,10 @@ public class AiRecommendationService {
     /** 低于此置信度视为需要补全。 */
     public static final double CONFIDENCE_THRESHOLD = 0.6;
 
+    public static final String STATUS_SUCCESS = "SUCCESS";
+    public static final String STATUS_FALLBACK = "FALLBACK";
+    public static final String STATUS_FAILED = "FAILED";
+
     private final AiCallLogRecorder callLogRecorder;
     private final LlmParser llmParser;
     private final RuleBasedParser ruleBasedParser;
@@ -47,6 +54,11 @@ public class AiRecommendationService {
         this.callLogRecorder = callLogRecorder;
         this.llmParser = llmParser;
         this.ruleBasedParser = ruleBasedParser;
+    }
+
+    /** 内部解析结果：对外契约 + 调用日志元数据。 */
+    private record Parsed(ParseResult result, String model, Integer tokens,
+                          Integer latencyMs, String errorMessage, String logStatus) {
     }
 
     /**
@@ -63,36 +75,60 @@ public class AiRecommendationService {
         }
 
         boolean userConfirmed = request.getRequirement() != null;
-        ParseResult parsed = userConfirmed
-                ? new ParseResult(request.getRequirement(), false)
-                : parse(request.getText());
-        AiRequirement requirement = parsed.requirement();
+        String requestText = request.getText();
 
-        refreshCompletion(requirement);
-
-        AiRecommendResponse response = new AiRecommendResponse();
-        response.setRequirement(requirement);
-        response.setFallback(parsed.fallback());
-
-        if (!requirement.isComplete()) {
-            response.setStage(AiRecommendResponse.Stage.NEED_MORE_INFO);
-            response.setNotice("还需要补充：" + describeMissing(requirement.getMissingFields()));
-            return response;
+        Parsed parsed;
+        try {
+            parsed = userConfirmed
+                    ? new Parsed(new ParseResult(request.getRequirement(), false),
+                            null, null, null, null, STATUS_SUCCESS)
+                    : parseWithLog(requestText);
+        } catch (RuntimeException ex) {
+            callLogRecorder.record(userId, requestText, null, null, null, null,
+                    STATUS_FAILED, describeError(ex));
+            throw ex;
         }
 
-        if (!userConfirmed) {
-            // 解析完整但用户尚未确认，先回显需求让其核对
-            response.setStage(AiRecommendResponse.Stage.CONFIRMED);
-            response.setNotice("请确认需求无误后生成方案");
-            return response;
-        }
+        AiRequirement requirement = parsed.result().requirement();
+        try {
+            refreshCompletion(requirement);
 
-        // 已确认，进入生成。方案由丙 R04 实现，此处返回占位
-        response.setStage(AiRecommendResponse.Stage.RECOMMENDED);
-        response.setBuilds(new ArrayList<>());
-        response.setNotice("方案生成功能开发中，当前为占位展示");
-        callLogRecorder.record(userId, request.getText(), requirement, "SUCCESS");
-        return response;
+            AiRecommendResponse response = new AiRecommendResponse();
+            response.setRequirement(requirement);
+            response.setFallback(parsed.result().fallback());
+
+            if (!requirement.isComplete()) {
+                response.setStage(AiRecommendResponse.Stage.NEED_MORE_INFO);
+                response.setNotice("还需要补充：" + describeMissing(requirement.getMissingFields()));
+                recordLog(userId, requestText, requirement, parsed);
+                return response;
+            }
+
+            if (!userConfirmed) {
+                // 解析完整但用户尚未确认，先回显需求让其核对
+                response.setStage(AiRecommendResponse.Stage.CONFIRMED);
+                response.setNotice("请确认需求无误后生成方案");
+                recordLog(userId, requestText, requirement, parsed);
+                return response;
+            }
+
+            // 已确认，进入生成。方案由丙 R04 实现，此处返回占位
+            response.setStage(AiRecommendResponse.Stage.RECOMMENDED);
+            response.setBuilds(new ArrayList<>());
+            response.setNotice("方案生成功能开发中，当前为占位展示");
+            recordLog(userId, requestText, requirement, parsed);
+            return response;
+        } catch (RuntimeException ex) {
+            callLogRecorder.record(userId, requestText, requirement, parsed.model(),
+                    parsed.tokens(), parsed.latencyMs(), STATUS_FAILED, describeError(ex));
+            throw ex;
+        }
+    }
+
+    private void recordLog(Long userId, String requestText, AiRequirement requirement, Parsed parsed) {
+        callLogRecorder.record(userId, requestText, requirement,
+                parsed.model(), parsed.tokens(), parsed.latencyMs(),
+                parsed.logStatus(), parsed.errorMessage());
     }
 
     /**
@@ -105,17 +141,23 @@ public class AiRecommendationService {
      * 不从置信度反推。空文本直接返回缺失字段，不算模型降级。</p>
      */
     ParseResult parse(String text) {
+        return parseWithLog(text).result();
+    }
+
+    private Parsed parseWithLog(String text) {
         if (!StringUtils.hasText(text)) {
             AiRequirement empty = new AiRequirement();
             empty.setConfidence(0.0);
             empty.setMissingFields(List.of("budget", "purpose"));
-            return new ParseResult(empty, false);
+            return new Parsed(new ParseResult(empty, false),
+                    null, null, null, "输入为空", STATUS_FALLBACK);
         }
 
-        Optional<AiRequirement> fromLlm = llmParser.parse(text);
-        if (fromLlm.isPresent()) {
+        LlmParseOutcome outcome = llmParser.parseOutcome(text);
+        if (outcome.requirement().isPresent()) {
             log.debug("需求解析使用：llm");
-            return new ParseResult(fromLlm.get(), false);
+            return new Parsed(new ParseResult(outcome.requirement().get(), false),
+                    outcome.model(), outcome.tokens(), outcome.latencyMs(), null, STATUS_SUCCESS);
         }
 
         log.debug("需求解析使用：rule-based（模型不可用）");
@@ -125,7 +167,15 @@ public class AiRecommendationService {
             fallback.setConfidence(0.0);
             return fallback;
         });
-        return new ParseResult(fromRule, true);
+        String error = StringUtils.hasText(outcome.errorMessage()) ? outcome.errorMessage() : "模型不可用";
+        return new Parsed(new ParseResult(fromRule, true),
+                outcome.model(), outcome.tokens(), outcome.latencyMs(), error, STATUS_FALLBACK);
+    }
+
+    private String describeError(Throwable ex) {
+        String message = ex.getMessage();
+        String text = ex.getClass().getSimpleName() + (StringUtils.hasText(message) ? ": " + message : "");
+        return text.length() > 500 ? text.substring(0, 500) : text;
     }
 
     /** 补全检测：把缺失项写入 missingFields。 */
