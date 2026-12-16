@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * FR-CP-01、FR-CP-02、FR-CP-03、FR-CP-04 与 FR-CP-05 兼容规则测试。
+ * FR-CP-01、FR-CP-02、FR-CP-03、FR-CP-04、FR-CP-05 与 FR-CP-06 兼容规则测试。
  */
 class CompatEngineTest {
 
@@ -26,13 +26,14 @@ class CompatEngineTest {
     @Test
     void emptySelectionShouldNotReportOk() {
         List<CompatResult> results = engine.check(Map.of());
-        assertEquals(5, results.size());
+        assertEquals(6, results.size());
         assertTrue(results.stream().noneMatch(r -> r.level() == CompatLevel.OK), "缺件时不得给出通过结论");
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-01").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-02").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-03").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-04").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-05").level());
+        assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-06").level());
     }
 
     @Test
@@ -369,6 +370,82 @@ class CompatEngineTest {
         CompatResult result = resultByRuleCode(results, "FR-CP-05");
         assertEquals(CompatLevel.WARN, result.level());
         assertEquals("散热器高度或机箱限高信息无法判断", result.message());
+    }
+
+    @Test
+    void supportedCoolerSocketShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"socket\":\"AM5\"}"),
+                Slot.COOLER, hardware("COOLER", "{\"supportedSockets\":[\"AM5\",\"AM4\"]}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-06");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void singleSupportedSocketShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"socket\":\"LGA1700\"}"),
+                Slot.COOLER, hardware("COOLER", "{\"supportedSockets\":[\"LGA1700\"]}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-06");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void unsupportedCoolerSocketShouldBlock() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"socket\":\"LGA1700\"}"),
+                Slot.COOLER, hardware("COOLER", "{\"supportedSockets\":[\"AM5\",\"AM4\"]}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-06");
+        assertEquals(CompatLevel.BLOCK, result.level());
+        assertEquals("散热器不支持当前 CPU 插槽", result.message());
+    }
+
+    @Test
+    void missingCpuForSocketShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.COOLER, hardware("COOLER", "{\"supportedSockets\":[\"AM5\"]}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-06");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingCoolerForSocketShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"socket\":\"AM5\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-06");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("无法判断"));
+    }
+
+    @Test
+    void missingCpuSocketKeyShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{}"),
+                Slot.COOLER, hardware("COOLER", "{\"supportedSockets\":[\"AM5\"]}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-06");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("CPU 插槽或散热器支持插槽信息无法判断", result.message());
+    }
+
+    @Test
+    void emptySupportedSocketsShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"socket\":\"AM5\"}"),
+                Slot.COOLER, hardware("COOLER", "{\"supportedSockets\":[]}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-06");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("CPU 插槽或散热器支持插槽信息无法判断", result.message());
+    }
+
+    @Test
+    void invalidSupportedSocketsShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.CPU, hardware("CPU", "{\"socket\":\"AM5\"}"),
+                Slot.COOLER, hardware("COOLER", "{\"supportedSockets\":\"AM5\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-06");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("CPU 插槽或散热器支持插槽信息无法判断", result.message());
     }
 
     private CompatResult resultByRuleCode(List<CompatResult> results, String ruleCode) {
