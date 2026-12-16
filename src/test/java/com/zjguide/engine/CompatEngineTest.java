@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * FR-CP-01、FR-CP-02 与 FR-CP-03 兼容规则测试。
+ * FR-CP-01、FR-CP-02、FR-CP-03 与 FR-CP-04 兼容规则测试。
  */
 class CompatEngineTest {
 
@@ -181,10 +181,20 @@ class CompatEngineTest {
     @Test
     void shorterGpuShouldPass() {
         List<CompatResult> results = engine.check(Map.of(
-                Slot.GPU, hardware("GPU", "{\"lengthMm\":\"230\"}"),
+                Slot.GPU, hardware("GPU", "{\"lengthMm\":230}"),
                 Slot.CASE, hardware("CASE", "{\"maxGpuLengthMm\":330}")));
         CompatResult result = resultByRuleCode(results, "FR-CP-04");
         assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void stringGpuLengthShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, hardware("GPU", "{\"lengthMm\":\"230\"}"),
+                Slot.CASE, hardware("CASE", "{\"maxGpuLengthMm\":330}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-04");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显卡长度或机箱限长信息无法判断", result.message());
     }
 
     @Test

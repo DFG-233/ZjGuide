@@ -151,15 +151,11 @@ public class CompatEngine {
                 return null;
             }
             JsonNode valueNode = node.get(key);
-            if (valueNode == null || valueNode.isNull()) {
+            if (valueNode == null || !valueNode.isIntegralNumber() || !valueNode.canConvertToInt()) {
                 return null;
             }
-            String value = valueNode.asText().trim();
-            if (value.isEmpty()) {
-                return null;
-            }
-            return Integer.valueOf(value);
-        } catch (JsonProcessingException | NumberFormatException e) {
+            return valueNode.intValue();
+        } catch (JsonProcessingException e) {
             return null;
         }
     }
