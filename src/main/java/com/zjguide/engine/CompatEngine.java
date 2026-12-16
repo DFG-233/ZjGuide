@@ -23,7 +23,7 @@ import java.util.Set;
  *   <li>未选满九件时必须能给出「已知部分」的结论，不能把缺件当成通过。</li>
  * </ul>
  *
- * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）、FR-CP-04（显卡长度与机箱限长校验）、FR-CP-05（散热器高度与机箱限高校验）、FR-CP-06（散热器支持插槽校验）、FR-CP-07（电源功率校验）和 FR-CP-08（电源 8pin 供电提醒）；其余规则按编号逐条补齐。</p>
+ * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）、FR-CP-04（显卡长度与机箱限长校验）、FR-CP-05（散热器高度与机箱限高校验）、FR-CP-06（散热器支持插槽校验）、FR-CP-07（电源功率校验）、FR-CP-08（电源 8pin 供电提醒）和 FR-CP-09（显示器分辨率与显卡性能匹配提醒）；其余规则按编号逐条补齐。</p>
  */
 @Component
 public class CompatEngine {
@@ -36,6 +36,10 @@ public class CompatEngine {
     private static final String RULE_COOLER_SOCKET = "FR-CP-06";
     private static final String RULE_PSU_POWER = "FR-CP-07";
     private static final String RULE_PSU_8PIN = "FR-CP-08";
+    private static final String RULE_MONITOR_PERFORMANCE = "FR-CP-09";
+    /** 种子规则阈值：2K/4K 最低显卡性能分，均为 0；按 minScore 字面语义比较。 */
+    private static final int MIN_SCORE_2K = 0;
+    private static final int MIN_SCORE_4K = 0;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 需求 FR-CP-01～11，共 11 条判定规则：7 block + 4 warn。 */
@@ -74,6 +78,7 @@ public class CompatEngine {
         results.add(checkCoolerSocket(slots));
         results.add(checkPsuPower(slots));
         results.add(checkPsu8Pin(slots));
+        results.add(checkMonitorPerformance(slots));
         return results;
     }
 
@@ -231,6 +236,35 @@ public class CompatEngine {
             return new CompatResult(RULE_PSU_8PIN, CompatLevel.WARN, "电源 8pin 供电接口数量不足");
         }
         return new CompatResult(RULE_PSU_8PIN, CompatLevel.OK, "电源 8pin 供电接口数量充足");
+    }
+
+    private CompatResult checkMonitorPerformance(Map<Slot, Hardware> slots) {
+        Hardware monitor = slots.get(Slot.MONITOR);
+        if (monitor == null) {
+            return new CompatResult(RULE_MONITOR_PERFORMANCE, CompatLevel.WARN, "未选择显示器，FR-CP-09 不触发");
+        }
+        Hardware gpu = slots.get(Slot.GPU);
+        if (gpu == null) {
+            return new CompatResult(RULE_MONITOR_PERFORMANCE, CompatLevel.WARN, "缺少显卡信息，无法判断");
+        }
+        String resolution = readCompatString(monitor, "resolution");
+        if (resolution == null
+                || !(resolution.equals("1080P") || resolution.equals("2K") || resolution.equals("4K"))) {
+            return new CompatResult(RULE_MONITOR_PERFORMANCE, CompatLevel.WARN, "显示器分辨率信息无法判断");
+        }
+        Integer perfScore = gpu.getPerfScore();
+        if (perfScore == null || perfScore < 0 || perfScore > 100) {
+            return new CompatResult(RULE_MONITOR_PERFORMANCE, CompatLevel.WARN, "显卡性能分信息无效，无法判断");
+        }
+        if (resolution.equals("1080P")) {
+            return new CompatResult(RULE_MONITOR_PERFORMANCE, CompatLevel.OK, "1080P 分辨率不触发性能瓶颈提醒");
+        }
+        int minScore = resolution.equals("2K") ? MIN_SCORE_2K : MIN_SCORE_4K;
+        if (perfScore < minScore) {
+            return new CompatResult(RULE_MONITOR_PERFORMANCE, CompatLevel.WARN, "显示器分辨率可能对显卡造成瓶颈");
+        }
+        return new CompatResult(RULE_MONITOR_PERFORMANCE, CompatLevel.OK,
+                "显卡性能满足 " + resolution + " 分辨率");
     }
 
     private Integer readCompatInt(Hardware hardware, String key) {
