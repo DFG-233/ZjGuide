@@ -35,6 +35,9 @@
     /** 当前是否已有请求在飞，防重复提交。 */
     var inFlight = false;
 
+    /** 本次流程是否已进入降级（规则解析），供确认阶段继续展示横幅。 */
+    var fallbackActive = false;
+
     // ---------- 工具 ----------
 
     /** 按码点计数，中文与 emoji 都算 1 个。 */
@@ -150,6 +153,7 @@
         }
         textError.textContent = '';
         clearNotice();
+        fallbackActive = false;
 
         inFlight = true;
         setLoading(submitBtn, true, '解析中…', '生成配置');
@@ -173,6 +177,7 @@
 
     function renderResult(data, originalText) {
         if (data.fallback) {
+            fallbackActive = true;
             fallbackBanner.classList.remove('d-none');
         }
         if (data.notice) {
@@ -250,7 +255,13 @@
                 if (body.data.stage === 'NEED_MORE_INFO') {
                     showNotice(body.data.notice);
                     highlightMissing((body.data.requirement || {}).missingFields || []);
+                    if (fallbackActive) {
+                        fallbackBanner.classList.remove('d-none');
+                    }
                     return;
+                }
+                if (fallbackActive) {
+                    fallbackBanner.classList.remove('d-none');
                 }
                 renderBuilds(body.data.builds || []);
                 switchSection(resultSection);
@@ -264,6 +275,7 @@
 
     document.getElementById('backBtn').addEventListener('click', function () {
         clearNotice();
+        fallbackActive = false;
         switchSection(inputSection);
         demandText.focus();
     });
@@ -290,6 +302,7 @@
 
     document.getElementById('restartBtn').addEventListener('click', function () {
         clearNotice();
+        fallbackActive = false;
         switchSection(inputSection);
         demandText.focus();
     });
