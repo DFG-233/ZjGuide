@@ -1,36 +1,57 @@
 package com.zjguide.service.ai;
 
 import com.zjguide.common.BusinessException;
+import com.zjguide.domain.entity.AiConfig;
 import com.zjguide.domain.entity.AppUser;
 import com.zjguide.domain.mapper.AiCallLogMapper;
+import com.zjguide.domain.mapper.AiConfigMapper;
 import com.zjguide.domain.mapper.AppUserMapper;
+import com.zjguide.service.ai.crypto.ApiKeyCipher;
 import com.zjguide.service.ai.dto.AiRecommendRequest;
 import com.zjguide.service.ai.dto.AiRecommendResponse;
 import com.zjguide.service.ai.dto.AiRequirement;
+import com.zjguide.service.ai.llm.LlmException;
+import com.zjguide.service.ai.llm.LlmTransport;
+import com.zjguide.service.ai.parser.LlmParser;
+import com.zjguide.service.ai.parser.ParseResult;
+import com.zjguide.service.ai.parser.RuleBasedParser;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * AI 推荐服务测试（A01 桩实现）。
+ * AI 推荐服务测试（A01 桩实现 + A02 解析 + A03 降级）。
  */
 @SpringBootTest
 @Transactional
 class AiRecommendationServiceTest {
 
+    private static final String SECRET = "0123456789abcdef0123456789abcdef";
+
     @Autowired
     private AiRecommendationService service;
 
     @Autowired
+    private AiCallLogRecorder callLogRecorder;
+
+    @Autowired
+    private RuleBasedParser ruleBasedParser;
+
+    @Autowired
     private AiCallLogMapper callLogMapper;
+
+    @Autowired
+    private AiConfigMapper configMapper;
 
     @Autowired
     private AppUserMapper userMapper;
@@ -49,7 +70,7 @@ class AiRecommendationServiceTest {
 
     private Long userId;
 
-    @org.junit.jupiter.api.BeforeEach
+    @BeforeEach
     void setUp() {
         userId = createUser();
     }
@@ -60,11 +81,36 @@ class AiRecommendationServiceTest {
         return service.recommend(userId, req);
     }
 
+    private AiRequirement parse(String text) {
+        return service.parse(text).requirement();
+    }
+
+    private ApiKeyCipher cipherWithSecret() {
+        return new ApiKeyCipher(SECRET);
+    }
+
+    private void saveDefaultConfig() {
+        AiConfig config = new AiConfig();
+        config.setProviderName("test");
+        config.setBaseUrl("https://api.example.com");
+        config.setModel("test-model");
+        config.setApiKeyCipher(cipherWithSecret().encrypt("sk-test"));
+        config.setTemperature(new BigDecimal("0.3"));
+        config.setTimeoutSeconds(20);
+        config.setIsDefault(1);
+        configMapper.insert(config);
+    }
+
+    private AiRecommendationService serviceWithTransport(LlmTransport transport) {
+        LlmParser parser = new LlmParser(configMapper, cipherWithSecret(), transport);
+        return new AiRecommendationService(callLogRecorder, parser, ruleBasedParser);
+    }
+
     // ---------- 解析 ----------
 
     @Test
     void shouldParseBudgetAndPurpose() {
-        AiRequirement r = service.parse("我想配一个5000块钱以内办公电脑");
+        AiRequirement r = parse("我想配一个5000块钱以内办公电脑");
 
         assertEquals(5000, r.getBudget());
         assertEquals(Purpose.OFFICE, r.getPurpose());
@@ -73,38 +119,38 @@ class AiRecommendationServiceTest {
 
     @Test
     void shouldParseBudgetWithUnit() {
-        assertEquals(8000, service.parse("8000左右打游戏").getBudget());
-        assertEquals(10000, service.parse("1万预算做剪辑").getBudget());
-        assertEquals(6000, service.parse("6千块的电脑").getBudget());
+        assertEquals(8000, parse("8000左右打游戏").getBudget());
+        assertEquals(10000, parse("1万预算做剪辑").getBudget());
+        assertEquals(6000, parse("6千块的电脑").getBudget());
     }
 
     @Test
     void shouldNotMistakeModelNumberAsBudget() {
         // 4060 是显卡型号，不是预算
-        AiRequirement r = service.parse("想要4060显卡");
+        AiRequirement r = parse("想要4060显卡");
         assertNull(r.getBudget(), "4060 低于 1000 的下限，不应识别为预算");
     }
 
     @Test
     void shouldParsePurpose() {
-        assertEquals(Purpose.OFFICE, service.parse("办公用").getPurpose());
-        assertEquals(Purpose.GAMING, service.parse("打游戏").getPurpose());
-        assertEquals(Purpose.EDITING, service.parse("视频剪辑").getPurpose());
-        assertEquals(Purpose.GENERAL, service.parse("随便配一台").getPurpose());
+        assertEquals(Purpose.OFFICE, parse("办公用").getPurpose());
+        assertEquals(Purpose.GAMING, parse("打游戏").getPurpose());
+        assertEquals(Purpose.EDITING, parse("视频剪辑").getPurpose());
+        assertEquals(Purpose.GENERAL, parse("随便配一台").getPurpose());
     }
 
     @Test
     void shouldParseResolution() {
-        assertEquals("4K", service.parse("4K显示器").getResolution());
-        assertEquals("2K", service.parse("2k分辨率").getResolution());
-        assertEquals("FHD", service.parse("1080p就行").getResolution());
-        assertNull(service.parse("普通显示器").getResolution());
+        assertEquals("4K", parse("4K显示器").getResolution());
+        assertEquals("2K", parse("2k分辨率").getResolution());
+        assertEquals("FHD", parse("1080p就行").getResolution());
+        assertNull(parse("普通显示器").getResolution());
     }
 
     @Test
     void shouldDetectMonitorPreference() {
-        assertTrue(service.parse("需要显示器").getWithMonitor());
-        assertFalse(service.parse("不要显示器").getWithMonitor());
+        assertTrue(parse("需要显示器").getWithMonitor());
+        assertFalse(parse("不要显示器").getWithMonitor());
     }
 
     // ---------- 补全检测 ----------
@@ -141,6 +187,7 @@ class AiRecommendationServiceTest {
 
         assertEquals(AiRecommendResponse.Stage.NEED_MORE_INFO, resp.getStage());
         assertEquals(2, resp.getRequirement().getMissingFields().size());
+        assertFalse(resp.isFallback(), "空文本没有进入模型解析，不应算作模型降级");
     }
 
     // ---------- 确认后生成 ----------
@@ -157,12 +204,119 @@ class AiRecommendationServiceTest {
         AiRecommendResponse resp = service.recommend(userId, req);
 
         assertEquals(AiRecommendResponse.Stage.RECOMMENDED, resp.getStage());
-        assertFalse(resp.isFallback(), "A01 阶段不应降级");
+        assertFalse(resp.isFallback(), "用户确认的结构化需求未经过模型解析，不应标记降级");
     }
 
     @Test
     void nullUserShouldBeRejected() {
         assertThrows(BusinessException.class, () -> call(null, "5000办公"));
+    }
+
+    // ---------- A03 降级 ----------
+
+    @Test
+    void noModelConfigShouldMarkFallback() {
+        AiRecommendResponse resp = call(userId, "5000以内办公电脑，带显示器");
+
+        assertEquals(AiRecommendResponse.Stage.CONFIRMED, resp.getStage());
+        assertTrue(resp.isFallback(), "无模型配置时应走规则解析并标记 fallback");
+        assertEquals(5000, resp.getRequirement().getBudget());
+    }
+
+    @Test
+    void fallbackShouldStillRequireMissingInfo() {
+        AiRecommendResponse resp = call(userId, "配个电脑");
+
+        assertEquals(AiRecommendResponse.Stage.NEED_MORE_INFO, resp.getStage());
+        assertTrue(resp.isFallback());
+        assertTrue(resp.getRequirement().getMissingFields().contains("budget"));
+        assertTrue(resp.getRequirement().getMissingFields().contains("purpose"));
+    }
+
+    @Test
+    void validModelOutputShouldNotMarkFallback() {
+        saveDefaultConfig();
+        AiRecommendationService svc = serviceWithTransport(req ->
+                "{\"budget\":7000,\"purpose\":\"GAMING\",\"confidence\":0.95}");
+        AiRecommendRequest req = new AiRecommendRequest();
+        req.setText("7000打游戏");
+
+        AiRecommendResponse resp = svc.recommend(userId, req);
+
+        assertEquals(AiRecommendResponse.Stage.CONFIRMED, resp.getStage());
+        assertFalse(resp.isFallback(), "模型解析成功不应标记降级");
+        assertEquals(7000, resp.getRequirement().getBudget());
+        assertEquals(Purpose.GAMING, resp.getRequirement().getPurpose());
+    }
+
+    @Test
+    void invalidModelJsonShouldFallbackWithFlag() {
+        saveDefaultConfig();
+        AiRecommendationService svc = serviceWithTransport(req -> "我不是 JSON");
+        AiRecommendRequest req = new AiRecommendRequest();
+        req.setText("8000左右打游戏");
+
+        AiRecommendResponse resp = svc.recommend(userId, req);
+
+        assertTrue(resp.isFallback());
+        assertEquals(8000, resp.getRequirement().getBudget());
+        assertEquals(Purpose.GAMING, resp.getRequirement().getPurpose());
+    }
+
+    @Test
+    void timeoutShouldFallbackWithFlag() {
+        saveDefaultConfig();
+        AiRecommendationService svc = serviceWithTransport(req -> {
+            throw new LlmException("模拟超时", 0, null);
+        });
+        AiRecommendRequest req = new AiRecommendRequest();
+        req.setText("5000以内办公电脑");
+
+        AiRecommendResponse resp = svc.recommend(userId, req);
+
+        assertTrue(resp.isFallback());
+        assertEquals(5000, resp.getRequirement().getBudget());
+    }
+
+    @Test
+    void httpErrorsShouldFallbackWithFlag() {
+        saveDefaultConfig();
+        for (int status : new int[]{401, 429, 500}) {
+            AiRecommendationService svc = serviceWithTransport(req -> {
+                throw new LlmException("HTTP " + status, status, null);
+            });
+            AiRecommendRequest req = new AiRecommendRequest();
+            req.setText("5000以内办公电脑");
+
+            AiRecommendResponse resp = svc.recommend(userId, req);
+
+            assertTrue(resp.isFallback(), "HTTP " + status + " 应降级");
+            assertEquals(5000, resp.getRequirement().getBudget());
+        }
+    }
+
+    @Test
+    void undecryptableKeyShouldFallbackWithoutCallingModel() {
+        saveDefaultConfig();
+        LlmParser parser = new LlmParser(configMapper, new ApiKeyCipher(""), req -> {
+            throw new AssertionError("无可用密钥时不应调用模型");
+        });
+        AiRecommendationService svc = new AiRecommendationService(callLogRecorder, parser, ruleBasedParser);
+        AiRecommendRequest req = new AiRecommendRequest();
+        req.setText("5000以内办公电脑");
+
+        AiRecommendResponse resp = svc.recommend(userId, req);
+
+        assertTrue(resp.isFallback());
+        assertEquals(5000, resp.getRequirement().getBudget());
+    }
+
+    @Test
+    void parseResultShouldExposeFallbackFlag() {
+        ParseResult result = service.parse("5000以内办公电脑");
+
+        assertTrue(result.fallback());
+        assertEquals(5000, result.requirement().getBudget());
     }
 
     // ---------- 日志 ----------
@@ -171,8 +325,6 @@ class AiRecommendationServiceTest {
     void anonymousCallShouldNotWriteLog() {
         long before = callLogMapper.selectCount(null);
 
-        // 直接调用 recorder，模拟匿名场景
-        // （推荐接口本身会抛异常，不会走到这里）
         AiCallLogRecorder recorder = new AiCallLogRecorder(callLogMapper);
         recorder.record(null, "匿名请求", new AiRequirement(), "SUCCESS");
 
