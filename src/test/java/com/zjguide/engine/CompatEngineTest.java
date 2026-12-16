@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * FR-CP-01、FR-CP-02、FR-CP-03、FR-CP-04、FR-CP-05、FR-CP-06、FR-CP-07 与 FR-CP-08 兼容规则测试。
+ * FR-CP-01、FR-CP-02、FR-CP-03、FR-CP-04、FR-CP-05、FR-CP-06、FR-CP-07、FR-CP-08 与 FR-CP-09 兼容规则测试。
  */
 class CompatEngineTest {
 
@@ -26,7 +26,7 @@ class CompatEngineTest {
     @Test
     void emptySelectionShouldNotReportOk() {
         List<CompatResult> results = engine.check(Map.of());
-        assertEquals(8, results.size());
+        assertEquals(9, results.size());
         assertTrue(results.stream().noneMatch(r -> r.level() == CompatLevel.OK), "缺件时不得给出通过结论");
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-01").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-02").level());
@@ -36,6 +36,7 @@ class CompatEngineTest {
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-06").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-07").level());
         assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-08").level());
+        assertEquals(CompatLevel.WARN, resultByRuleCode(results, "FR-CP-09").level());
     }
 
     @Test
@@ -630,6 +631,111 @@ class CompatEngineTest {
         assertEquals("显卡或电源 8pin 供电信息无效，无法判断", result.message());
     }
 
+    @Test
+    void monitorNotSelectedShouldWarnNotOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.GPU, gpuWithScore(60)));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertTrue(result.message().contains("不触发"));
+    }
+
+    @Test
+    void resolution1080PShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"1080P\"}"),
+                Slot.GPU, gpuWithScore(60)));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void score2KAtZeroThresholdShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"2K\"}"),
+                Slot.GPU, gpuWithScore(0)));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void score4KAtHighScoreShouldPass() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"4K\"}"),
+                Slot.GPU, gpuWithScore(80)));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void missingGpuForMonitorPerfShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"2K\"}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("缺少显卡信息，无法判断", result.message());
+    }
+
+    @Test
+    void missingResolutionKeyShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "{}"),
+                Slot.GPU, gpuWithScore(60)));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显示器分辨率信息无法判断", result.message());
+    }
+
+    @Test
+    void invalidResolutionShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"FHD\"}"),
+                Slot.GPU, gpuWithScore(60)));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显示器分辨率信息无法判断", result.message());
+    }
+
+    @Test
+    void invalidJsonForResolutionShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "not-json"),
+                Slot.GPU, gpuWithScore(60)));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显示器分辨率信息无法判断", result.message());
+    }
+
+    @Test
+    void nullPerfScoreShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"2K\"}"),
+                Slot.GPU, hardware("GPU", "{}")));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显卡性能分信息无效，无法判断", result.message());
+    }
+
+    @Test
+    void negativePerfScoreShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"2K\"}"),
+                Slot.GPU, gpuWithScore(-1)));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显卡性能分信息无效，无法判断", result.message());
+    }
+
+    @Test
+    void aboveRangePerfScoreShouldNotReportOk() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"4K\"}"),
+                Slot.GPU, gpuWithScore(101)));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显卡性能分信息无效，无法判断", result.message());
+    }
+
     private CompatResult resultByRuleCode(List<CompatResult> results, String ruleCode) {
         return results.stream()
                 .filter(r -> ruleCode.equals(r.ruleCode()))
@@ -641,6 +747,12 @@ class CompatEngineTest {
         Hardware hardware = new Hardware();
         hardware.setCategory(category);
         hardware.setCompatTags(compatTags);
+        return hardware;
+    }
+
+    private Hardware gpuWithScore(int perfScore) {
+        Hardware hardware = hardware("GPU", "{}");
+        hardware.setPerfScore(perfScore);
         return hardware;
     }
 }
