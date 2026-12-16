@@ -28,7 +28,7 @@ public class AiRecommendResponse {
     /** 生成的方案列表。A01 阶段为占位数据，丙 R04 完成后填充真实方案。 */
     private List<Object> builds = new ArrayList<>();
 
-    /** 是否为降级结果（A03 使用，A01 固定 false）。 */
+    /** 是否为降级结果：为 true 时页面展示降级横幅；解析未使用模型时由服务层置为 true。 */
     private boolean fallback;
 
     /** 降级或提示信息，可为空。 */

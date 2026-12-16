@@ -6,6 +6,7 @@ import com.zjguide.service.ai.dto.AiRecommendRequest;
 import com.zjguide.service.ai.dto.AiRecommendResponse;
 import com.zjguide.service.ai.dto.AiRequirement;
 import com.zjguide.service.ai.parser.LlmParser;
+import com.zjguide.service.ai.parser.ParseResult;
 import com.zjguide.service.ai.parser.RuleBasedParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,7 +24,7 @@ import java.util.Optional;
  *
  * <h2>解析策略（A02）</h2>
  * <p>优先用模型解析（{@link LlmParser}），不可用时回退到规则解析（{@link RuleBasedParser}）。
- * 回退对用户完全透明——A03 会在回退发生时加上 fallback 标记与提示，本类不打标记。</p>
+ * 回退发生时由 {@link ParseResult#fallback()} 显式标记，响应层据此设置 fallback 提示（A03）。</p>
  */
 @Service
 public class AiRecommendationService {
@@ -62,15 +63,16 @@ public class AiRecommendationService {
         }
 
         boolean userConfirmed = request.getRequirement() != null;
-        AiRequirement requirement = userConfirmed
-                ? request.getRequirement()
+        ParseResult parsed = userConfirmed
+                ? new ParseResult(request.getRequirement(), false)
                 : parse(request.getText());
+        AiRequirement requirement = parsed.requirement();
 
         refreshCompletion(requirement);
 
         AiRecommendResponse response = new AiRecommendResponse();
         response.setRequirement(requirement);
-        response.setFallback(false);
+        response.setFallback(parsed.fallback());
 
         if (!requirement.isComplete()) {
             response.setStage(AiRecommendResponse.Stage.NEED_MORE_INFO);
@@ -97,29 +99,33 @@ public class AiRecommendationService {
      * 解析需求：优先模型，失败回退规则。
      *
      * <p><strong>这条回退链是 A02 的核心</strong>：没有配置密钥、调用超时、
-     * 模型返回非法 JSON 等情况都不会让用户看到错误，只是解析质量降级。</p>
+     * 模型返回非法 JSON 等情况都不会让用户看到错误，只是解析质量降级。
+     *
+     * <p>本方法显式返回 {@link ParseResult}：是否走了降级路径由 fallback 标记表达，
+     * 不从置信度反推。空文本直接返回缺失字段，不算模型降级。</p>
      */
-    AiRequirement parse(String text) {
+    ParseResult parse(String text) {
         if (!StringUtils.hasText(text)) {
             AiRequirement empty = new AiRequirement();
             empty.setConfidence(0.0);
             empty.setMissingFields(List.of("budget", "purpose"));
-            return empty;
+            return new ParseResult(empty, false);
         }
 
         Optional<AiRequirement> fromLlm = llmParser.parse(text);
         if (fromLlm.isPresent()) {
             log.debug("需求解析使用：llm");
-            return fromLlm.get();
+            return new ParseResult(fromLlm.get(), false);
         }
 
         log.debug("需求解析使用：rule-based（模型不可用）");
-        return ruleBasedParser.parse(text).orElseGet(() -> {
+        AiRequirement fromRule = ruleBasedParser.parse(text).orElseGet(() -> {
             AiRequirement fallback = new AiRequirement();
             fallback.setExtraNote(text.trim());
             fallback.setConfidence(0.0);
             return fallback;
         });
+        return new ParseResult(fromRule, true);
     }
 
     /** 补全检测：把缺失项写入 missingFields。 */
