@@ -31,6 +31,10 @@ logging:
 
 # 项目自有配置
 zjguide:
+  price:
+    # 平台报价有效期（小时）。FR-HW-05 要求 6 小时；
+    # 写入快照时用它计算 expires_at，读取时以行内的 expires_at 为准，不追溯重算。
+    expire-hours: 6
   ai:
     # API Key 加密密钥，从环境变量读取，不要写死在这里。
     # 未配置时应用仍可启动，但无法加解密 Key（AI 将始终走规则解析）。
