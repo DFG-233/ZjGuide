@@ -1,6 +1,8 @@
 package com.zjguide.service.ai;
 
 import com.zjguide.common.BusinessException;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.zjguide.domain.entity.AiCallLog;
 import com.zjguide.domain.entity.AiConfig;
 import com.zjguide.domain.entity.AppUser;
 import com.zjguide.domain.mapper.AiCallLogMapper;
@@ -10,7 +12,9 @@ import com.zjguide.service.ai.crypto.ApiKeyCipher;
 import com.zjguide.service.ai.dto.AiRecommendRequest;
 import com.zjguide.service.ai.dto.AiRecommendResponse;
 import com.zjguide.service.ai.dto.AiRequirement;
+import com.zjguide.service.ai.llm.LlmCallResult;
 import com.zjguide.service.ai.llm.LlmException;
+import com.zjguide.service.ai.llm.LlmRequest;
 import com.zjguide.service.ai.llm.LlmTransport;
 import com.zjguide.service.ai.parser.LlmParser;
 import com.zjguide.service.ai.parser.ParseResult;
@@ -22,6 +26,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -101,9 +106,19 @@ class AiRecommendationServiceTest {
         configMapper.insert(config);
     }
 
-    private AiRecommendationService serviceWithTransport(LlmTransport transport) {
+    private AiRecommendationService serviceWithTransport(Function<LlmRequest, String> behavior) {
+        return serviceWithCallResult(req -> new LlmCallResult(behavior.apply(req), null, 0L));
+    }
+
+    private AiRecommendationService serviceWithCallResult(Function<LlmRequest, LlmCallResult> behavior) {
+        LlmTransport transport = behavior::apply;
         LlmParser parser = new LlmParser(configMapper, cipherWithSecret(), transport);
         return new AiRecommendationService(callLogRecorder, parser, ruleBasedParser);
+    }
+
+    private AiCallLog latestLog() {
+        return callLogMapper.selectOne(Wrappers.<AiCallLog>lambdaQuery()
+                .orderByDesc(AiCallLog::getId).last("limit 1"));
     }
 
     // ---------- 解析 ----------
@@ -347,5 +362,87 @@ class AiRecommendationServiceTest {
 
         long after = callLogMapper.selectCount(null);
         assertEquals(before + 1, after, "确认生成后应写入一条调用日志");
+    }
+
+    // ---------- A05 调用日志字段 ----------
+
+    @Test
+    void needMoreInfoRequestShouldWriteFallbackLog() {
+        long before = callLogMapper.selectCount(null);
+        AiRecommendResponse resp = call(userId, "配个电脑");
+
+        assertEquals(AiRecommendResponse.Stage.NEED_MORE_INFO, resp.getStage());
+        assertEquals(before + 1, callLogMapper.selectCount(null));
+        AiCallLog log = latestLog();
+        assertEquals("FALLBACK", log.getStatus());
+        assertEquals("未配置默认模型", log.getErrorMessage());
+        assertNull(log.getModel());
+        assertNull(log.getTokens());
+        assertNull(log.getLatencyMs());
+        assertTrue(log.getParsedJson() != null && log.getParsedJson().contains("budget"));
+    }
+
+    @Test
+    void confirmedRequestShouldWriteFallbackLog() {
+        call(userId, "5000以内办公电脑，带显示器");
+
+        AiCallLog log = latestLog();
+        assertEquals("FALLBACK", log.getStatus());
+        assertEquals("未配置默认模型", log.getErrorMessage());
+        assertTrue(log.getParsedJson().contains("5000"));
+    }
+
+    @Test
+    void modelSuccessShouldWriteTokensAndLatency() {
+        saveDefaultConfig();
+        AiRecommendationService svc = serviceWithCallResult(req -> new LlmCallResult(
+                "{\"budget\":7000,\"purpose\":\"GAMING\",\"confidence\":0.95}", 150, 420L));
+        AiRecommendRequest req = new AiRecommendRequest();
+        req.setText("7000打游戏");
+        svc.recommend(userId, req);
+
+        AiCallLog log = latestLog();
+        assertEquals("SUCCESS", log.getStatus());
+        assertEquals("test-model", log.getModel());
+        assertEquals(150, log.getTokens());
+        assertEquals(420, log.getLatencyMs());
+        assertNull(log.getErrorMessage());
+        assertTrue(log.getParsedJson().contains("GAMING"));
+    }
+
+    @Test
+    void modelFailureShouldWriteFallbackLogWithModelLatencyAndReason() {
+        saveDefaultConfig();
+        AiRecommendationService svc = serviceWithTransport(req -> {
+            throw new LlmException("模型返回 HTTP 401", 401, null);
+        });
+        AiRecommendRequest req = new AiRecommendRequest();
+        req.setText("5000以内办公电脑");
+        svc.recommend(userId, req);
+
+        AiCallLog log = latestLog();
+        assertEquals("FALLBACK", log.getStatus());
+        assertEquals("test-model", log.getModel());
+        assertNull(log.getTokens());
+        assertTrue(log.getLatencyMs() != null);
+        assertEquals("模型返回 HTTP 401", log.getErrorMessage());
+    }
+
+    @Test
+    void confirmedStructuredRequestShouldWriteSuccessLogWithoutModelMetadata() {
+        AiRecommendRequest req = new AiRecommendRequest();
+        AiRequirement r = new AiRequirement();
+        r.setBudget(5000);
+        r.setPurpose(Purpose.OFFICE);
+        r.setConfidence(1.0);
+        req.setRequirement(r);
+        service.recommend(userId, req);
+
+        AiCallLog log = latestLog();
+        assertEquals("SUCCESS", log.getStatus());
+        assertNull(log.getModel());
+        assertNull(log.getTokens());
+        assertNull(log.getLatencyMs());
+        assertNull(log.getErrorMessage());
     }
 }
