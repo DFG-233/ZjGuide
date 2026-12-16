@@ -23,7 +23,7 @@ import java.util.Set;
  *   <li>未选满九件时必须能给出「已知部分」的结论，不能把缺件当成通过。</li>
  * </ul>
  *
- * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）、FR-CP-04（显卡长度与机箱限长校验）和 FR-CP-05（散热器高度与机箱限高校验）；其余规则按编号逐条补齐。</p>
+ * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）、FR-CP-04（显卡长度与机箱限长校验）、FR-CP-05（散热器高度与机箱限高校验）和 FR-CP-06（散热器支持插槽校验）；其余规则按编号逐条补齐。</p>
  */
 @Component
 public class CompatEngine {
@@ -33,6 +33,7 @@ public class CompatEngine {
     private static final String RULE_FORM_FACTOR = "FR-CP-03";
     private static final String RULE_GPU_LENGTH = "FR-CP-04";
     private static final String RULE_COOLER_HEIGHT = "FR-CP-05";
+    private static final String RULE_COOLER_SOCKET = "FR-CP-06";
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 需求 FR-CP-01～11，共 11 条判定规则：7 block + 4 warn。 */
@@ -68,6 +69,7 @@ public class CompatEngine {
         results.add(checkFormFactor(slots));
         results.add(checkGpuLength(slots));
         results.add(checkCoolerHeight(slots));
+        results.add(checkCoolerSocket(slots));
         return results;
     }
 
@@ -160,6 +162,23 @@ public class CompatEngine {
             return new CompatResult(RULE_COOLER_HEIGHT, CompatLevel.BLOCK, "散热器高度超过机箱限高");
         }
         return new CompatResult(RULE_COOLER_HEIGHT, CompatLevel.OK, "散热器高度未超出机箱限高");
+    }
+
+    private CompatResult checkCoolerSocket(Map<Slot, Hardware> slots) {
+        Hardware cpu = slots.get(Slot.CPU);
+        Hardware cooler = slots.get(Slot.COOLER);
+        if (cpu == null || cooler == null) {
+            return new CompatResult(RULE_COOLER_SOCKET, CompatLevel.WARN, "缺少 CPU 或散热器信息，无法判断");
+        }
+        String cpuSocket = readCompatString(cpu, "socket");
+        Set<String> supportedSockets = readCompatStringSet(cooler, "supportedSockets");
+        if (cpuSocket == null || supportedSockets == null || supportedSockets.isEmpty()) {
+            return new CompatResult(RULE_COOLER_SOCKET, CompatLevel.WARN, "CPU 插槽或散热器支持插槽信息无法判断");
+        }
+        if (!supportedSockets.contains(cpuSocket)) {
+            return new CompatResult(RULE_COOLER_SOCKET, CompatLevel.BLOCK, "散热器不支持当前 CPU 插槽");
+        }
+        return new CompatResult(RULE_COOLER_SOCKET, CompatLevel.OK, "散热器支持当前 CPU 插槽");
     }
 
     private Integer readCompatInt(Hardware hardware, String key) {
