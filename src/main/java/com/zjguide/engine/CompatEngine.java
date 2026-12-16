@@ -23,7 +23,7 @@ import java.util.Set;
  *   <li>未选满九件时必须能给出「已知部分」的结论，不能把缺件当成通过。</li>
  * </ul>
  *
- * <p>当前实现 FR-CP-01（CPU 与主板插槽校验）、FR-CP-02（内存代数校验）、FR-CP-03（主板板型与机箱支持板型校验）、FR-CP-04（显卡长度与机箱限长校验）、FR-CP-05（散热器高度与机箱限高校验）、FR-CP-06（散热器支持插槽校验）、FR-CP-07（电源功率校验）、FR-CP-08（电源 8pin 供电提醒）、FR-CP-09（显示器分辨率与显卡性能匹配提醒）和 FR-CP-10（内存双通道建议）；其余规则按编号逐条补齐。</p>
+ * <p>当前实现 FR-CP-01～FR-CP-11 全部 11 条规则：CPU 与主板插槽、内存代数、主板板型与机箱、显卡长度、散热器高度、散热器插槽、电源功率、电源 8pin 供电、显示器分辨率与显卡性能、内存双通道建议、主板 M.2 接口数量校验。</p>
  */
 @Component
 public class CompatEngine {
@@ -38,6 +38,7 @@ public class CompatEngine {
     private static final String RULE_PSU_8PIN = "FR-CP-08";
     private static final String RULE_MONITOR_PERFORMANCE = "FR-CP-09";
     private static final String RULE_DUAL_CHANNEL = "FR-CP-10";
+    private static final String RULE_M2_SLOTS = "FR-CP-11";
     /** 种子规则阈值：2K/4K 最低显卡性能分，均为 0；按 minScore 字面语义比较。 */
     private static final int MIN_SCORE_2K = 0;
     private static final int MIN_SCORE_4K = 0;
@@ -81,6 +82,7 @@ public class CompatEngine {
         results.add(checkPsu8Pin(slots));
         results.add(checkMonitorPerformance(slots));
         results.add(checkDualChannel(slots, quantities));
+        results.add(checkM2Slots(slots, quantities));
         return results;
     }
 
@@ -283,6 +285,43 @@ public class CompatEngine {
             return new CompatResult(RULE_DUAL_CHANNEL, CompatLevel.WARN, "建议使用两条内存组建双通道");
         }
         return new CompatResult(RULE_DUAL_CHANNEL, CompatLevel.OK, "已使用两条及以上内存，已组成双通道");
+    }
+
+    private CompatResult checkM2Slots(Map<Slot, Hardware> slots, Map<Slot, Integer> quantities) {
+        Hardware motherboard = slots.get(Slot.MOTHERBOARD);
+        if (motherboard == null) {
+            return new CompatResult(RULE_M2_SLOTS, CompatLevel.WARN, "缺少主板信息，无法判断");
+        }
+        Hardware ssd = slots.get(Slot.SSD);
+        if (ssd == null) {
+            return new CompatResult(RULE_M2_SLOTS, CompatLevel.WARN, "未选择固态，FR-CP-11 不触发");
+        }
+        Integer m2Slots = readCompatInt(motherboard, "m2Slots");
+        if (m2Slots == null) {
+            return new CompatResult(RULE_M2_SLOTS, CompatLevel.WARN, "主板 M.2 接口数量信息无法判断");
+        }
+        if (m2Slots < 0) {
+            return new CompatResult(RULE_M2_SLOTS, CompatLevel.WARN, "主板 M.2 接口数量信息无效，无法判断");
+        }
+        String ssdInterface = readCompatString(ssd, "interface");
+        if (ssdInterface == null) {
+            return new CompatResult(RULE_M2_SLOTS, CompatLevel.WARN, "固态接口信息无法判断");
+        }
+        if (!ssdInterface.equals("M2") && !ssdInterface.equals("SATA")) {
+            return new CompatResult(RULE_M2_SLOTS, CompatLevel.WARN, "固态接口信息无效，无法判断");
+        }
+        if (ssdInterface.equals("SATA")) {
+            return new CompatResult(RULE_M2_SLOTS, CompatLevel.OK, "固态为 SATA 接口，不占用 M.2 接口");
+        }
+        Integer qty = quantities == null ? null : quantities.get(Slot.SSD);
+        int m2SsdCount = qty == null ? 1 : qty;
+        if (m2SsdCount <= 0) {
+            return new CompatResult(RULE_M2_SLOTS, CompatLevel.WARN, "固态数量信息无效，无法判断");
+        }
+        if (m2Slots < m2SsdCount) {
+            return new CompatResult(RULE_M2_SLOTS, CompatLevel.WARN, "主板 M.2 接口数量少于固态数量");
+        }
+        return new CompatResult(RULE_M2_SLOTS, CompatLevel.OK, "主板 M.2 接口数量充足");
     }
 
     private Integer readCompatInt(Hardware hardware, String key) {
