@@ -1,9 +1,11 @@
-package com.zjguide.service.price;
+package com.zjguide.engine;
 
 import com.zjguide.common.BusinessException;
 import com.zjguide.common.ErrorCode;
 import com.zjguide.domain.entity.Hardware;
 import com.zjguide.domain.mapper.HardwareMapper;
+import com.zjguide.service.price.PriceService;
+import com.zjguide.service.price.PriceStatus;
 import com.zjguide.service.price.dto.QuoteItem;
 import com.zjguide.service.price.dto.QuoteLine;
 import com.zjguide.service.price.dto.QuoteResult;
@@ -28,10 +30,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest
 @Transactional
-class QuoteServiceTest {
+class PricingServiceTest {
 
     @Autowired
-    private QuoteService quoteService;
+    private PricingService pricingService;
 
     @Autowired
     private PriceService priceService;
@@ -40,14 +42,37 @@ class QuoteServiceTest {
     private HardwareMapper hardwareMapper;
 
     @Test
+    void priceOfShouldUseLowestPriceOfHardware() {
+        Long cpu = newHardware("CPU", "P-PRICE-OF", null);
+        record(cpu, "JD", "1200.00");
+        record(cpu, "PDD", "1100.00");
+
+        PricingService.PricedItem item = pricingService.priceOf(cpu);
+
+        assertEquals(0, new BigDecimal("1100.00").compareTo(item.unitPrice()));
+        assertEquals("PDD", item.platform());
+        assertEquals(PriceStatus.FRESH, item.status());
+    }
+
+    @Test
+    void priceOfShouldBeUnavailableWithoutQuote() {
+        Long gpu = newHardware("GPU", "P-PRICE-NONE", null);
+
+        PricingService.PricedItem item = pricingService.priceOf(gpu);
+
+        assertNull(item.unitPrice(), "无报价时单价为 null，不是 0");
+        assertEquals(PriceStatus.UNAVAILABLE, item.status());
+    }
+
+    @Test
     void shouldSumByLowestPriceTimesQty() {
-        Long cpu = newHardware("CPU", "Q-CPU", null);
-        Long ram = newHardware("RAM", "Q-RAM", null);
+        Long cpu = newHardware("CPU", "P-CPU", null);
+        Long ram = newHardware("RAM", "P-RAM", null);
         record(cpu, "JD", "1200.00");
         record(cpu, "TAOBAO", "1150.00");
         record(ram, "JD", "400.00");
 
-        QuoteResult result = quoteService.quote(List.of(
+        QuoteResult result = pricingService.quote(List.of(
                 new QuoteLine(cpu, 1),
                 new QuoteLine(ram, 2)));
 
@@ -63,10 +88,10 @@ class QuoteServiceTest {
 
     @Test
     void nullQtyShouldDefaultToOne() {
-        Long gpu = newHardware("GPU", "Q-GPU-DEFAULT", null);
+        Long gpu = newHardware("GPU", "P-GPU-DEFAULT", null);
         record(gpu, "JD", "2999.00");
 
-        QuoteResult result = quoteService.quote(List.of(new QuoteLine(gpu, null)));
+        QuoteResult result = pricingService.quote(List.of(new QuoteLine(gpu, null)));
 
         assertEquals(1, itemOf(result, gpu).qty());
         assertEquals(0, new BigDecimal("2999.00").compareTo(result.totalPrice()));
@@ -74,11 +99,11 @@ class QuoteServiceTest {
 
     @Test
     void unavailableItemShouldNotBeCountedAsZero() {
-        Long cpu = newHardware("CPU", "Q-MISSING", null);
-        Long gpu = newHardware("GPU", "Q-OK", null);
+        Long cpu = newHardware("CPU", "P-MISSING", null);
+        Long gpu = newHardware("GPU", "P-OK", null);
         record(cpu, "JD", "1200.00");
 
-        QuoteResult result = quoteService.quote(List.of(
+        QuoteResult result = pricingService.quote(List.of(
                 new QuoteLine(cpu, 1),
                 new QuoteLine(gpu, 1)));
 
@@ -93,10 +118,10 @@ class QuoteServiceTest {
 
     @Test
     void allUnavailableShouldYieldZeroTotalAndIncomplete() {
-        Long cpu = newHardware("CPU", "Q-ALL-MISSING-1", null);
-        Long gpu = newHardware("GPU", "Q-ALL-MISSING-2", null);
+        Long cpu = newHardware("CPU", "P-ALL-MISSING-1", null);
+        Long gpu = newHardware("GPU", "P-ALL-MISSING-2", null);
 
-        QuoteResult result = quoteService.quote(List.of(
+        QuoteResult result = pricingService.quote(List.of(
                 new QuoteLine(cpu, 1),
                 new QuoteLine(gpu, 1)));
 
@@ -107,11 +132,11 @@ class QuoteServiceTest {
 
     @Test
     void referencePriceShouldBeCountedAndMarked() {
-        Long gpu = newHardware("GPU", "Q-REF", new BigDecimal("800.00"));
+        Long gpu = newHardware("GPU", "P-REF", new BigDecimal("800.00"));
         priceService.recordSnapshot(gpu, "JD", new BigDecimal("900.00"), "测试店铺", null,
                 LocalDateTime.now().minusHours(20));
 
-        QuoteResult result = quoteService.quote(List.of(new QuoteLine(gpu, 1)));
+        QuoteResult result = pricingService.quote(List.of(new QuoteLine(gpu, 1)));
 
         QuoteItem item = itemOf(result, gpu);
         assertEquals(PriceStatus.REFERENCE_PRICE, item.status());
@@ -124,10 +149,10 @@ class QuoteServiceTest {
 
     @Test
     void duplicateHardwareShouldMergeQty() {
-        Long fan = newHardware("COOLER", "Q-DUP", null);
+        Long fan = newHardware("COOLER", "P-DUP", null);
         record(fan, "JD", "100.00");
 
-        QuoteResult result = quoteService.quote(List.of(
+        QuoteResult result = pricingService.quote(List.of(
                 new QuoteLine(fan, 1),
                 new QuoteLine(fan, 2)));
 
@@ -138,30 +163,30 @@ class QuoteServiceTest {
 
     @Test
     void invalidInputShouldBeRejected() {
-        Long cpu = newHardware("CPU", "Q-INVALID", null);
+        Long cpu = newHardware("CPU", "P-INVALID", null);
 
-        BusinessException empty = assertThrows(BusinessException.class, () -> quoteService.quote(List.of()));
+        BusinessException empty = assertThrows(BusinessException.class, () -> pricingService.quote(List.of()));
         assertEquals(ErrorCode.BAD_REQUEST, empty.getCode());
 
         BusinessException zeroQty = assertThrows(BusinessException.class,
-                () -> quoteService.quote(List.of(new QuoteLine(cpu, 0))));
+                () -> pricingService.quote(List.of(new QuoteLine(cpu, 0))));
         assertEquals(ErrorCode.BAD_REQUEST, zeroQty.getCode());
 
         BusinessException noId = assertThrows(BusinessException.class,
-                () -> quoteService.quote(List.of(new QuoteLine(null, 1))));
+                () -> pricingService.quote(List.of(new QuoteLine(null, 1))));
         assertEquals(ErrorCode.BAD_REQUEST, noId.getCode());
     }
 
     @Test
     void unknownHardwareShouldThrowNotFound() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> quoteService.quote(List.of(new QuoteLine(999_999L, 1))));
+                () -> pricingService.quote(List.of(new QuoteLine(999_999L, 1))));
         assertEquals(ErrorCode.NOT_FOUND, ex.getCode());
     }
 
     @Test
     void batchViewShouldSkipUnknownIds() {
-        Long cpu = newHardware("CPU", "Q-BATCH", null);
+        Long cpu = newHardware("CPU", "P-BATCH", null);
         record(cpu, "JD", "500.00");
 
         var views = priceService.viewPricesBatch(List.of(cpu, 999_999L));
@@ -170,6 +195,8 @@ class QuoteServiceTest {
         assertEquals(cpu, views.get(0).hardwareId());
         assertNotNull(views.get(0).category());
         assertEquals(3, views.get(0).platforms().size());
+
+        assertEquals(1, pricingService.priceOfBatch(List.of(cpu, 999_999L)).size());
     }
 
     private Long newHardware(String category, String model, BigDecimal refPrice) {
