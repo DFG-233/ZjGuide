@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${pageTitle} != null ? ${pageTitle} : '硬件库'">硬件库</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<div th:replace="~{fragments/nav :: navbar}"></div>
+
+<main class="container py-4">
+    <div class="d-flex align-items-baseline justify-content-between mb-3">
+        <h1 class="h3 mb-0">硬件库</h1>
+        <span class="text-muted small" id="summary">加载中…</span>
+    </div>
+
+    <div class="row g-4">
+        <!-- 筛选栏 -->
+        <aside class="col-lg-3">
+            <div class="card mb-3">
+                <div class="card-header py-2 small text-muted">类目</div>
+                <div class="list-group list-group-flush" id="categoryList"></div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header py-2 small text-muted">品牌</div>
+                <div class="card-body" id="brandList">
+                    <span class="text-muted small">加载中…</span>
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header py-2 small text-muted">价格区间（元）</div>
+                <div class="card-body">
+                    <form id="priceForm" class="row g-2">
+                        <div class="col-6">
+                            <input type="number" min="0" step="1" class="form-control form-control-sm"
+                                   id="minPrice" placeholder="最低">
+                        </div>
+                        <div class="col-6">
+                            <input type="number" min="0" step="1" class="form-control form-control-sm"
+                                   id="maxPrice" placeholder="最高">
+                        </div>
+                        <div class="col-12 d-grid gap-2 mt-3">
+                            <button type="submit" class="btn btn-sm btn-primary">应用筛选</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="resetBtn">重置</button>
+                        </div>
+                    </form>
+                    <p class="small text-muted mb-0 mt-2" id="priceHint">按有效最低价筛选，含边界</p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- 结果 -->
+        <section class="col-lg-9">
+            <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+                <select class="form-select form-select-sm w-auto" id="sortSelect">
+                    <option value="">默认排序</option>
+                    <option value="price_asc">价格从低到高</option>
+                    <option value="price_desc">价格从高到低</option>
+                    <option value="perf_desc">性能从高到低</option>
+                    <option value="perf_asc">性能从低到高</option>
+                </select>
+                <select class="form-select form-select-sm w-auto" id="sizeSelect">
+                    <option value="12">每页 12 条</option>
+                    <option value="24">每页 24 条</option>
+                    <option value="50">每页 50 条</option>
+                </select>
+            </div>
+
+            <div class="row g-3" id="items"></div>
+            <div id="empty" class="alert alert-secondary mt-3 d-none">没有符合条件的型号。</div>
+            <div id="error" class="alert alert-danger mt-3 d-none"></div>
+
+            <nav class="mt-4">
+                <ul class="pagination pagination-sm justify-content-center mb-0" id="pagination"></ul>
+            </nav>
+        </section>
+    </div>
+</main>
+
+<footer class="container py-4 text-muted small border-top">
+    ZjGuide · 攒机指南 · 当前模块：硬件库
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:inline="none">
+    (function () {
+        'use strict';
+
+        var PLATFORM_LABELS = {JD: '京东', TAOBAO: '淘宝', PDD: '拼多多'};
+        var state = new URLSearchParams(window.location.search);
+        var categoryData = [];
+        var categoryLabels = {};
+
+        var categoryList = document.getElementById('categoryList');
+        var brandList = document.getElementById('brandList');
+        var itemsBox = document.getElementById('items');
+        var emptyBox = document.getElementById('empty');
+        var errorBox = document.getElementById('error');
+        var pagination = document.getElementById('pagination');
+        var summary = document.getElementById('summary');
+        var sortSelect = document.getElementById('sortSelect');
+        var sizeSelect = document.getElementById('sizeSelect');
+        var minPriceInput = document.getElementById('minPrice');
+        var maxPriceInput = document.getElementById('maxPrice');
+
+        function escapeHtml(value) {
+            return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
+                return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch];
+            });
+        }
+
+        function money(value) {
+            return '¥ ' + Number(value).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        }
+
+        function fetchJson(url) {
+            return fetch(url).then(function (response) {
+                return response.json().then(function (body) {
+                    if (!response.ok || body.code !== 0) {
+                        throw new Error(body.message || '请求失败');
+                    }
+                    return body.data;
+                });
+            });
+        }
+
+        function updateUrl() {
+            var query = state.toString();
+            var url = window.location.pathname + (query ? '?' + query : '');
+            window.history.replaceState(null, '', url);
+        }
+
+        function setParam(key, value) {
+            if (value == null || value === '') {
+                state.delete(key);
+            } else {
+                state.set(key, value);
+            }
+        }
+
+        function loadCategories() {
+            return fetchJson('/api/hardware/categories').then(function (categories) {
+                categoryData = categories;
+                categories.forEach(function (item) {
+                    categoryLabels[item.category] = item.label;
+                });
+                renderCategories();
+            });
+        }
+
+        function renderCategories() {
+            var current = state.get('category');
+            var html = '<a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center'
+                + (current ? '' : ' active') + '" href="#" data-category="">全部'
+                + '<span class="badge text-bg-secondary">' + categoryData.reduce(function (sum, item) {
+                    return sum + item.onSaleCount;
+                }, 0) + '</span></a>';
+            categoryData.forEach(function (item) {
+                html += '<a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center'
+                    + (current === item.category ? ' active' : '') + '" href="#" data-category="'
+                    + escapeHtml(item.category) + '">' + escapeHtml(item.label)
+                    + '<span class="badge text-bg-secondary">' + item.onSaleCount + '</span></a>';
+            });
+            categoryList.innerHTML = html;
+            categoryList.querySelectorAll('a[data-category]').forEach(function (link) {
+                link.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    setParam('category', link.getAttribute('data-category') || null);
+                    setParam('page', null);
+                    setParam('brand', null);
+                    updateUrl();
+                    renderCategories();
+                    loadList();
+                });
+            });
+        }
+
+        function renderBrands(options) {
+            var selected = state.getAll('brand');
+            if (!options.length) {
+                brandList.innerHTML = '<span class="text-muted small">当前类目暂无品牌</span>';
+                return;
+            }
+            brandList.innerHTML = options.map(function (brand) {
+                var checked = selected.indexOf(brand) >= 0 ? ' checked' : '';
+                return '<div class="form-check">'
+                    + '<input class="form-check-input brand-check" type="checkbox" value="' + escapeHtml(brand) + '"'
+                    + ' id="brand-' + escapeHtml(brand) + '"' + checked + '>'
+                    + '<label class="form-check-label small" for="brand-' + escapeHtml(brand) + '">'
+                    + escapeHtml(brand) + '</label></div>';
+            }).join('');
+            brandList.querySelectorAll('.brand-check').forEach(function (checkbox) {
+                checkbox.addEventListener('change', function () {
+                    var picked = Array.prototype.slice
+                        .call(brandList.querySelectorAll('.brand-check:checked'))
+                        .map(function (item) { return item.value; });
+                    state.delete('brand');
+                    picked.forEach(function (brand) { state.append('brand', brand); });
+                    setParam('page', null);
+                    updateUrl();
+                    loadList();
+                });
+            });
+        }
+
+        function renderItems(items) {
+            if (!items.length) {
+                itemsBox.innerHTML = '';
+                emptyBox.classList.remove('d-none');
+                return;
+            }
+            emptyBox.classList.add('d-none');
+            itemsBox.innerHTML = items.map(function (item) {
+                var priceHtml = item.price == null
+                    ? '<span class="text-muted">暂无报价</span>'
+                    : '<span class="fs-5">' + money(item.price) + '</span>';
+                var platformBadge = item.platform
+                    ? '<span class="badge text-bg-light border ms-1">' + escapeHtml(PLATFORM_LABELS[item.platform] || item.platform) + '</span>'
+                    : '';
+                var note = item.note
+                    ? '<div class="small ' + (item.priceStatus === 'REFERENCE_PRICE' ? 'text-warning-emphasis' : 'text-muted') + '">'
+                        + escapeHtml(item.note) + '</div>'
+                    : '';
+                return '<div class="col-md-6 col-xl-4"><div class="card h-100"><div class="card-body d-flex flex-column">'
+                    + '<div class="small text-muted">' + escapeHtml(item.brand)
+                    + ' · ' + escapeHtml(categoryLabels[item.category] || item.category) + '</div>'
+                    + '<h2 class="h6 mt-1 mb-3">' + escapeHtml(item.model) + '</h2>'
+                    + '<div class="mt-auto d-flex justify-content-between align-items-end">'
+                    + '<div>' + priceHtml + platformBadge + note + '</div>'
+                    + '<span class="badge text-bg-light border">性能 ' + (item.perfScore == null ? '—' : item.perfScore) + '</span>'
+                    + '</div></div></div></div>';
+            }).join('');
+        }
+
+        function renderPagination(result) {
+            pagination.innerHTML = '';
+            if (result.totalPages <= 1) {
+                return;
+            }
+            var start = Math.max(1, result.page - 2);
+            var end = Math.min(result.totalPages, start + 4);
+            start = Math.max(1, end - 4);
+
+            function pageItem(label, target, disabled, active) {
+                return '<li class="page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : '') + '">'
+                    + '<a class="page-link" href="#" data-page="' + target + '">' + label + '</a></li>';
+            }
+
+            var html = pageItem('上一页', result.page - 1, result.page <= 1, false);
+            for (var page = start; page <= end; page++) {
+                html += pageItem(String(page), page, false, page === result.page);
+            }
+            html += pageItem('下一页', result.page + 1, result.page >= result.totalPages, false);
+            pagination.innerHTML = html;
+
+            pagination.querySelectorAll('a[data-page]').forEach(function (link) {
+                link.addEventListener('click', function (event) {
+                    event.preventDefault();
+                    setParam('page', link.getAttribute('data-page'));
+                    updateUrl();
+                    loadList();
+                    window.scrollTo({top: 0, behavior: 'smooth'});
+                });
+            });
+        }
+
+        function loadList() {
+            errorBox.classList.add('d-none');
+            var query = new URLSearchParams();
+            ['category', 'minPrice', 'maxPrice', 'sort', 'page', 'size'].forEach(function (key) {
+                var value = state.get(key);
+                if (value != null && value !== '') {
+                    query.set(key, value);
+                }
+            });
+            state.getAll('brand').forEach(function (brand) {
+                query.append('brands', brand);
+            });
+
+            fetchJson('/api/hardware?' + query.toString()).then(function (result) {
+                renderItems(result.items);
+                renderBrands(result.brandOptions);
+                renderPagination(result);
+                summary.textContent = '共 ' + result.total + ' 件在售 · 第 ' + result.page + '/' + (result.totalPages || 1) + ' 页';
+            }).catch(function (error) {
+                itemsBox.innerHTML = '';
+                emptyBox.classList.add('d-none');
+                pagination.innerHTML = '';
+                errorBox.textContent = error.message;
+                errorBox.classList.remove('d-none');
+            });
+        }
+
+        function initControls() {
+            sortSelect.value = state.get('sort') || '';
+            sizeSelect.value = state.get('size') || '12';
+            minPriceInput.value = state.get('minPrice') || '';
+            maxPriceInput.value = state.get('maxPrice') || '';
+
+            sortSelect.addEventListener('change', function () {
+                setParam('sort', sortSelect.value);
+                setParam('page', null);
+                updateUrl();
+                loadList();
+            });
+            sizeSelect.addEventListener('change', function () {
+                setParam('size', sizeSelect.value);
+                setParam('page', null);
+                updateUrl();
+                loadList();
+            });
+            document.getElementById('priceForm').addEventListener('submit', function (event) {
+                event.preventDefault();
+                setParam('minPrice', minPriceInput.value.trim());
+                setParam('maxPrice', maxPriceInput.value.trim());
+                setParam('page', null);
+                updateUrl();
+                loadList();
+            });
+            document.getElementById('resetBtn').addEventListener('click', function () {
+                ['brand', 'minPrice', 'maxPrice', 'sort', 'page', 'size'].forEach(function (key) {
+                    state.delete(key);
+                });
+                minPriceInput.value = '';
+                maxPriceInput.value = '';
+                sortSelect.value = '';
+                sizeSelect.value = '12';
+                updateUrl();
+                loadList();
+            });
+        }
+
+        initControls();
+        loadCategories().then(loadList).catch(function (error) {
+            categoryList.innerHTML = '<div class="list-group-item text-danger small">' + escapeHtml(error.message) + '</div>';
+            loadList();
+        });
+    })();
+</script>
+</body>
+</html>

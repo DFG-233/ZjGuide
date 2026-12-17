@@ -15,16 +15,32 @@
     <h1 class="h3 mb-3">攒机指南</h1>
     <p class="text-muted">一句话说清预算与用途，拿到能照着买的整机配置。</p>
 
-    <div class="row g-3 mt-2">
-        <div class="col-md-4"><div class="card h-100"><div class="card-body">
-            <h2 class="h6">硬件库</h2>
-            <p class="small text-muted mb-0">九类配件、三平台比价。骨架阶段先在 <code>hardware</code> 表准备样本。</p>
-        </div></div></div>
-        <div class="col-md-4"><div class="card h-100"><div class="card-body">
+    <!-- 九类目入口：数量取真实在售数据，新增型号后即时变化（FR-HW-01） -->
+    <div class="d-flex align-items-baseline justify-content-between mt-4 mb-2">
+        <h2 class="h5 mb-0">硬件库</h2>
+        <a class="small" th:href="@{/hardware}">查看全部型号</a>
+    </div>
+    <div class="row g-3">
+        <div class="col-6 col-md-4 col-lg-3" th:each="item : ${categories}">
+            <a class="text-decoration-none" th:href="@{/hardware(category=${item.category})}">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <h3 class="h6 mb-1 text-body" th:text="${item.label}">处理器</h3>
+                        <p class="small text-muted mb-0">
+                            <span th:text="${item.onSaleCount}">0</span> 款在售
+                        </p>
+                    </div>
+                </div>
+            </a>
+        </div>
+    </div>
+
+    <div class="row g-3 mt-4">
+        <div class="col-md-6"><div class="card h-100"><div class="card-body">
             <h2 class="h6">模拟攒机</h2>
             <p class="small text-muted mb-0">九槽位选配、实时总价与兼容提示。</p>
         </div></div></div>
-        <div class="col-md-4"><div class="card h-100"><div class="card-body">
+        <div class="col-md-6"><div class="card h-100"><div class="card-body">
             <h2 class="h6">AI 导购</h2>
             <p class="small text-muted mb-0">需登录使用。无模型密钥时走规则推荐与模板文案。</p>
         </div></div></div>
