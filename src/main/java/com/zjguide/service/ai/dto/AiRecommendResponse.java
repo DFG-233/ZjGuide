@@ -34,6 +34,12 @@ public class AiRecommendResponse {
     /** 降级或提示信息，可为空。 */
     private String notice;
 
+    /** 选型解释是否退回了模板文案（A04）。 */
+    private boolean explanationFallback;
+
+    /** 选型解释降级说明；正常为 null。 */
+    private String explanationNotice;
+
     public Stage getStage() { return stage; }
     public void setStage(Stage stage) { this.stage = stage; }
     public AiRequirement getRequirement() { return requirement; }
@@ -44,4 +50,8 @@ public class AiRecommendResponse {
     public void setFallback(boolean fallback) { this.fallback = fallback; }
     public String getNotice() { return notice; }
     public void setNotice(String notice) { this.notice = notice; }
+    public boolean isExplanationFallback() { return explanationFallback; }
+    public void setExplanationFallback(boolean explanationFallback) { this.explanationFallback = explanationFallback; }
+    public String getExplanationNotice() { return explanationNotice; }
+    public void setExplanationNotice(String explanationNotice) { this.explanationNotice = explanationNotice; }
 }

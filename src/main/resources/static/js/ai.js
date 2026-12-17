@@ -176,12 +176,17 @@
     // ---------- 第二步：回显与确认 ----------
 
     function renderResult(data, originalText) {
+        if (data.explanationFallback && data.explanationNotice) {
+            showNotice(data.explanationNotice);
+        }
         if (data.fallback) {
             fallbackActive = true;
             fallbackBanner.classList.remove('d-none');
         }
         if (data.notice) {
             showNotice(data.notice);
+        } else if (data.explanationFallback && data.explanationNotice) {
+            showNotice(data.explanationNotice);
         }
 
         var req = data.requirement || {};
@@ -282,20 +287,61 @@
 
     // ---------- 第三步：结果 ----------
 
+    var SLOT_LABELS = {
+        CPU: 'CPU', MOTHERBOARD: '主板', RAM: '内存', GPU: '显卡', SSD: '硬盘',
+        PSU: '电源', CASE: '机箱', COOLER: '散热器', MONITOR: '显示器'
+    };
+
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) { node.className = className; }
+        if (text != null) { node.textContent = String(text); }
+        return node;
+    }
+
     function renderBuilds(builds) {
-        buildList.innerHTML = '';
+        buildList.textContent = '';
         if (!builds || builds.length === 0) {
-            buildList.innerHTML =
-                '<div class="col-12"><div class="alert alert-secondary mb-0">' +
-                '方案生成功能开发中，完成后这里会显示 3 套可选配置。' +
-                '</div></div>';
+            var col = el('div', 'col-12');
+            col.appendChild(el('div', 'alert alert-secondary mb-0',
+                '当前预算与条件下没有可用方案，请调整预算或需求后重试。'));
+            buildList.appendChild(col);
             return;
         }
-        builds.forEach(function (b) {
-            var col = document.createElement('div');
-            col.className = 'col-12';
-            col.innerHTML = '<div class="card"><div class="card-body">' +
-                (b.title || '方案') + '</div></div>';
+        builds.forEach(function (b, index) {
+            var col = el('div', 'col-12');
+            var card = el('div', 'card');
+            var head = el('div', 'card-header d-flex justify-content-between align-items-center');
+            head.appendChild(el('span', null, '方案 ' + (index + 1) + ' · 综合分 ' + (b.score != null ? b.score : '-')));
+            head.appendChild(el('span', 'text-muted small', '总价 ¥' + (b.totalPrice != null ? b.totalPrice : '-')));
+            card.appendChild(head);
+            var bodyEl = el('div', 'card-body');
+            var table = el('table', 'table table-sm align-middle mb-0');
+            var thead = el('thead');
+            var htr = el('tr');
+            ['槽位', '型号', '价格', '选型理由'].forEach(function (h) { htr.appendChild(el('th', 'text-muted small', h)); });
+            thead.appendChild(htr);
+            table.appendChild(thead);
+            var tbody = el('tbody');
+            var picks = b.picks || {};
+            var explanations = b.explanations || {};
+            var slotOrder = ['CPU','MOTHERBOARD','RAM','GPU','SSD','PSU','CASE','COOLER','MONITOR'];
+            slotOrder.forEach(function (slot) {
+                var pick = picks[slot];
+                if (!pick) { return; }
+                var tr = el('tr');
+                tr.appendChild(el('td', null, SLOT_LABELS[slot] || slot));
+                tr.appendChild(el('td', null, (pick.brand || '') + ' ' + (pick.model || '')));
+                var priceText = pick.price != null ? ('¥' + pick.price) : '-';
+                if (pick.priceStatus === 'REFERENCE_PRICE') { priceText += '（参考价）'; }
+                tr.appendChild(el('td', null, priceText));
+                tr.appendChild(el('td', 'small', explanations[slot] || ''));
+                tbody.appendChild(tr);
+            });
+            table.appendChild(tbody);
+            bodyEl.appendChild(table);
+            card.appendChild(bodyEl);
+            col.appendChild(card);
             buildList.appendChild(col);
         });
     }
