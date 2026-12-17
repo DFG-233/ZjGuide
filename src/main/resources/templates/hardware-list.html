@@ -55,6 +55,12 @@
 
         <!-- 结果 -->
         <section class="col-lg-9">
+            <form id="searchForm" class="d-flex gap-2 mb-3">
+                <input type="search" class="form-control form-control-sm" id="keyword" maxlength="60"
+                       placeholder="搜索型号 / 品牌 / 别名，如 5060">
+                <button type="submit" class="btn btn-sm btn-primary text-nowrap">搜索</button>
+            </form>
+
             <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
                 <select class="form-select form-select-sm w-auto" id="sortSelect">
                     <option value="">默认排序</option>
@@ -106,6 +112,7 @@
         var sizeSelect = document.getElementById('sizeSelect');
         var minPriceInput = document.getElementById('minPrice');
         var maxPriceInput = document.getElementById('maxPrice');
+        var keywordInput = document.getElementById('keyword');
 
         function escapeHtml(value) {
             return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
@@ -273,7 +280,7 @@
         function loadList() {
             errorBox.classList.add('d-none');
             var query = new URLSearchParams();
-            ['category', 'minPrice', 'maxPrice', 'sort', 'page', 'size'].forEach(function (key) {
+            ['category', 'minPrice', 'maxPrice', 'keyword', 'sort', 'page', 'size'].forEach(function (key) {
                 var value = state.get(key);
                 if (value != null && value !== '') {
                     query.set(key, value);
@@ -302,6 +309,7 @@
             sizeSelect.value = state.get('size') || '12';
             minPriceInput.value = state.get('minPrice') || '';
             maxPriceInput.value = state.get('maxPrice') || '';
+            keywordInput.value = state.get('keyword') || '';
 
             sortSelect.addEventListener('change', function () {
                 setParam('sort', sortSelect.value);
@@ -323,10 +331,18 @@
                 updateUrl();
                 loadList();
             });
+            document.getElementById('searchForm').addEventListener('submit', function (event) {
+                event.preventDefault();
+                setParam('keyword', keywordInput.value.trim());
+                setParam('page', null);
+                updateUrl();
+                loadList();
+            });
             document.getElementById('resetBtn').addEventListener('click', function () {
-                ['brand', 'minPrice', 'maxPrice', 'sort', 'page', 'size'].forEach(function (key) {
+                ['keyword', 'brand', 'minPrice', 'maxPrice', 'sort', 'page', 'size'].forEach(function (key) {
                     state.delete(key);
                 });
+                keywordInput.value = '';
                 minPriceInput.value = '';
                 maxPriceInput.value = '';
                 sortSelect.value = '';
