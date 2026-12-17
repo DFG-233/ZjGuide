@@ -2,6 +2,8 @@ package com.zjguide.service.ai;
 
 import com.zjguide.common.BusinessException;
 import com.zjguide.common.ErrorCode;
+import com.zjguide.engine.RecommendedBuild;
+import com.zjguide.service.RecommendResultService;
 import com.zjguide.service.ai.dto.AiRecommendRequest;
 import com.zjguide.service.ai.dto.AiRecommendResponse;
 import com.zjguide.service.ai.dto.AiRequirement;
@@ -11,6 +13,7 @@ import com.zjguide.service.ai.parser.ParseResult;
 import com.zjguide.service.ai.parser.RuleBasedParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -47,13 +50,24 @@ public class AiRecommendationService {
     private final AiCallLogRecorder callLogRecorder;
     private final LlmParser llmParser;
     private final RuleBasedParser ruleBasedParser;
+    private final RecommendResultService recommendResultService;
 
+    @Autowired
     public AiRecommendationService(AiCallLogRecorder callLogRecorder,
                                    LlmParser llmParser,
-                                   RuleBasedParser ruleBasedParser) {
+                                   RuleBasedParser ruleBasedParser,
+                                   RecommendResultService recommendResultService) {
         this.callLogRecorder = callLogRecorder;
         this.llmParser = llmParser;
         this.ruleBasedParser = ruleBasedParser;
+        this.recommendResultService = recommendResultService;
+    }
+
+    /** 兼容旧测试构造：不带 R04 能力，生成阶段返回空方案。 */
+    AiRecommendationService(AiCallLogRecorder callLogRecorder,
+                            LlmParser llmParser,
+                            RuleBasedParser ruleBasedParser) {
+        this(callLogRecorder, llmParser, ruleBasedParser, null);
     }
 
     /** 内部解析结果：对外契约 + 调用日志元数据。 */
@@ -112,10 +126,14 @@ public class AiRecommendationService {
                 return response;
             }
 
-            // 已确认，进入生成。方案由丙 R04 实现，此处返回占位
+            // 已确认，进入生成：调用丙 R04 产出真实方案（最多三套）
             response.setStage(AiRecommendResponse.Stage.RECOMMENDED);
-            response.setBuilds(new ArrayList<>());
-            response.setNotice("方案生成功能开发中，当前为占位展示");
+            List<RecommendedBuild> builds = recommendResultService == null
+                    ? List.of() : recommendResultService.recommend(requirement);
+            response.setBuilds(new ArrayList<>(builds));
+            response.setNotice(builds.isEmpty()
+                    ? "当前预算与条件下没有可用方案，请调整预算或需求后重试"
+                    : (parsed.result().fallback() ? "AI 服务不可用，已使用规则推荐" : null));
             recordLog(userId, requestText, requirement, parsed);
             return response;
         } catch (RuntimeException ex) {
