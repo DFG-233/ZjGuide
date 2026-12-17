@@ -39,4 +39,21 @@ class PriceApiTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(404));
     }
+
+    @Test
+    void shouldReturnBatchPricesAndSkipUnknownIds() throws Exception {
+        mockMvc.perform(get("/api/hardware/prices").param("ids", "12,13,999999"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].platforms.length()").value(3))
+                .andExpect(jsonPath("$.data[0].category").exists());
+    }
+
+    @Test
+    void shouldReturnEmptyListWhenIdsMissing() throws Exception {
+        mockMvc.perform(get("/api/hardware/prices"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(0));
+    }
 }
