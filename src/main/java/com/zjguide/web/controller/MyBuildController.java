@@ -4,6 +4,7 @@ import com.zjguide.common.BusinessException;
 import com.zjguide.common.ErrorCode;
 import com.zjguide.service.BuildService;
 import com.zjguide.service.CurrentUserService;
+import com.zjguide.service.FavoriteService;
 import com.zjguide.service.dto.BuildDetail;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -23,10 +24,13 @@ public class MyBuildController {
 
     private final BuildService buildService;
     private final CurrentUserService currentUserService;
+    private final FavoriteService favoriteService;
 
-    public MyBuildController(BuildService buildService, CurrentUserService currentUserService) {
+    public MyBuildController(BuildService buildService, CurrentUserService currentUserService,
+                             FavoriteService favoriteService) {
         this.buildService = buildService;
         this.currentUserService = currentUserService;
+        this.favoriteService = favoriteService;
     }
 
     /** 我的配置列表页。 */
@@ -45,6 +49,14 @@ public class MyBuildController {
         model.addAttribute("pageTitle", detail.title() + " - 我的配置");
         model.addAttribute("detail", detail);
         return "my/build-detail";
+    }
+
+    /** 我的收藏列表页（U05）。 */
+    @GetMapping("/favorites")
+    public String favorites(Model model) {
+        requireLogin();
+        model.addAttribute("pageTitle", "我的收藏");
+        return "my/favorites";
     }
 
     private void requireLogin() {
