@@ -1,21 +1,26 @@
 /**
- * 攒机页交互（B01）。
+ * 攒机页交互（B01 选件 + B02 实时总价与校验）。
  *
  * 职责：维护九槽位选中状态、驱动选件弹层（复用 /api/hardware 查询）、
- * 展示有效最低价、累计预估合计，并把选件结果接入 B03 的保存接口。
+ * 槽位变更后调用 /api/build/check 展示服务端实时总价（含来源）与 block/warn 红黄提示，
+ * 并把选件结果接入 B03 的保存接口。
  *
- * 不做：服务端实时计价与兼容提示（B02）；本文件的合计仅为选件即时反馈，
- * 保存时由 BuildService 按 P02 权威重算、按兼容引擎校验。
+ * 计价与兼容一律以服务端 check 结果为准，前端不自行算价、不自行判兼容。
  */
 (function () {
     'use strict';
 
     var PAGE_SIZE = 12;
+    var CHECK_DEBOUNCE_MS = 250;
 
     var notice = document.getElementById('buildNotice');
     var grandTotal = document.getElementById('grandTotal');
+    var totalSource = document.getElementById('totalSource');
     var selectedCount = document.getElementById('selectedCount');
     var saveBtn = document.getElementById('saveBtn');
+    var compatPanel = document.getElementById('compatPanel');
+    var compatBlock = document.getElementById('compatBlock');
+    var compatWarn = document.getElementById('compatWarn');
 
     var pickModalEl = document.getElementById('pickModal');
     var pickModalHint = document.getElementById('pickModalHint');
@@ -43,6 +48,12 @@
     var pickTotalPages = 0;
 
     var pickModal = null;
+
+    /** 实时试算：防抖计时器与请求序号（只采纳最后一次响应，防竞态）。 */
+    var checkTimer = null;
+    var checkSeq = 0;
+    /** 最近一次试算是否存在阻断，供保存前拦截。 */
+    var lastHasBlock = false;
 
     // ---------- 工具 ----------
 
@@ -100,6 +111,7 @@
                     }
                     quantities[code] = v;
                     renderSummary();
+                    scheduleCheck();
                 });
             }
 
@@ -112,6 +124,7 @@
                         renderSlot(code);
                     }
                     renderSummary();
+                    scheduleCheck();
                 });
             }
 
@@ -129,6 +142,7 @@
                     }
                     renderSlot(code);
                     renderSummary();
+                    scheduleCheck();
                 });
             }
         });
@@ -158,10 +172,29 @@
         }
     }
 
-    function renderSummary() {
+    function selectedItemCount() {
         var count = 0;
-        var total = 0;
-        var hasUnpriced = false;
+        Object.keys(selections).forEach(function (code) {
+            if (notNeededBoxes[code] && notNeededBoxes[code].checked) {
+                return;
+            }
+            if (selections[code]) {
+                count++;
+            }
+        });
+        return count;
+    }
+
+    /** 即时反馈件数；总价与兼容结论由服务端 check 覆盖，前端不自行算价。 */
+    function renderSummary() {
+        selectedCount.textContent = '已选 ' + selectedItemCount() + ' 件';
+    }
+
+    // ---------- 实时试算（B02）----------
+
+    /** 组装与 B03 一致的槽位明细。 */
+    function collectItems() {
+        var items = [];
         Object.keys(selections).forEach(function (code) {
             if (notNeededBoxes[code] && notNeededBoxes[code].checked) {
                 return;
@@ -170,19 +203,97 @@
             if (!item) {
                 return;
             }
-            count++;
-            if (item.price == null) {
-                hasUnpriced = true;
-                return;
-            }
-            total += Number(item.price) * (quantities[code] || 1);
+            items.push({
+                hardwareId: item.id,
+                category: code,
+                qty: quantities[code] || 1
+            });
         });
-        grandTotal.textContent = '¥' + total.toFixed(2);
-        selectedCount.textContent = '已选 ' + count + ' 件';
-        if (hasUnpriced) {
-            showNotice('部分所选硬件暂无报价，未计入预估合计；保存时以服务端计价为准。', 'warning');
-        } else if (!notice.classList.contains('d-none') && notice.classList.contains('alert-warning')) {
-            showNotice('');
+        return items;
+    }
+
+    function scheduleCheck() {
+        clearTimeout(checkTimer);
+        checkTimer = setTimeout(runCheck, CHECK_DEBOUNCE_MS);
+    }
+
+    function runCheck() {
+        var items = collectItems();
+        var seq = ++checkSeq;
+        if (!items.length) {
+            lastHasBlock = false;
+            grandTotal.textContent = '¥0.00';
+            totalSource.textContent = '选取件后自动计算';
+            renderCompat({ hasBlock: false, warnCount: 0, compatResults: [] });
+            return;
+        }
+        grandTotal.textContent = '计算中…';
+        fetch('/api/build/check', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ items: items })
+        })
+            .then(function (resp) { return resp.json(); })
+            .then(function (body) {
+                if (seq !== checkSeq) {
+                    return;
+                }
+                if (body.code !== 0 || !body.data) {
+                    grandTotal.textContent = '—';
+                    totalSource.textContent = '试算失败，请稍后重试';
+                    return;
+                }
+                renderCheckResult(body.data);
+            })
+            .catch(function () {
+                if (seq !== checkSeq) {
+                    return;
+                }
+                grandTotal.textContent = '—';
+                totalSource.textContent = '试算失败，请稍后重试';
+            });
+    }
+
+    function renderCheckResult(data) {
+        lastHasBlock = !!data.hasBlock;
+        grandTotal.textContent = '¥' + Number(data.totalPrice).toFixed(2);
+        if (!data.complete && data.unavailableCount > 0) {
+            totalSource.textContent = data.unavailableCount + ' 件暂无报价，未计入总价';
+        } else if (data.referencePriceCount > 0) {
+            totalSource.textContent = '含 ' + data.referencePriceCount + ' 件参考价，来源见各槽位';
+        } else {
+            totalSource.textContent = '含来源平台 · 与硬件库同源';
+        }
+        renderCompat(data);
+    }
+
+    function renderCompat(data) {
+        var results = data.compatResults || [];
+        var blocks = results.filter(function (r) { return r.level === 'BLOCK'; });
+        var warns = results.filter(function (r) { return r.level === 'WARN'; });
+
+        if (blocks.length) {
+            compatBlock.innerHTML = '<strong>存在不兼容配置：</strong><ul class="mb-0">'
+                + blocks.map(function (r) { return '<li>' + escapeHtml(r.message) + '</li>'; }).join('')
+                + '</ul>';
+            compatBlock.classList.remove('d-none');
+        } else {
+            compatBlock.classList.add('d-none');
+        }
+
+        if (warns.length) {
+            compatWarn.innerHTML = '<strong>提醒（' + warns.length + '）：</strong><ul class="mb-0">'
+                + warns.map(function (r) { return '<li>' + escapeHtml(r.message) + '</li>'; }).join('')
+                + '</ul>';
+            compatWarn.classList.remove('d-none');
+        } else {
+            compatWarn.classList.add('d-none');
+        }
+
+        if (blocks.length || warns.length) {
+            compatPanel.classList.remove('d-none');
+        } else {
+            compatPanel.classList.add('d-none');
         }
     }
 
@@ -301,6 +412,7 @@
         }
         renderSlot(activeSlot);
         renderSummary();
+        scheduleCheck();
         if (pickModal && window.bootstrap) {
             pickModal.hide();
         }
@@ -309,26 +421,11 @@
     // ---------- 保存接入 ----------
 
     function buildSaveCommand() {
-        var items = [];
-        Object.keys(selections).forEach(function (code) {
-            if (notNeededBoxes[code] && notNeededBoxes[code].checked) {
-                return;
-            }
-            var item = selections[code];
-            if (!item) {
-                return;
-            }
-            items.push({
-                hardwareId: item.id,
-                category: code,
-                qty: quantities[code] || 1
-            });
-        });
         return {
             title: '我的攒机方案',
             source: 'MANUAL',
             status: 0,
-            items: items
+            items: collectItems()
         };
     }
 
@@ -336,6 +433,10 @@
         var command = buildSaveCommand();
         if (!command.items.length) {
             showNotice('请先至少选择一个槽位的硬件再保存。', 'warning');
+            return;
+        }
+        if (lastHasBlock) {
+            showNotice('存在不兼容配置，请调整后再保存。', 'danger');
             return;
         }
         saveBtn.disabled = true;
@@ -380,7 +481,7 @@
     // ---------- 初始化 ----------
 
     function init() {
-        if (!notice || !grandTotal || !saveBtn) {
+        if (!notice || !grandTotal || !totalSource || !saveBtn) {
             return;
         }
         readSlots();

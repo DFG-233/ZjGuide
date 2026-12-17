@@ -1,7 +1,10 @@
 package com.zjguide.web.api;
 
 import com.zjguide.common.ApiResponse;
+import com.zjguide.service.BuildCheckService;
 import com.zjguide.service.BuildService;
+import com.zjguide.service.dto.BuildCheckRequest;
+import com.zjguide.service.dto.BuildCheckResult;
 import com.zjguide.service.dto.BuildDetail;
 import com.zjguide.service.dto.BuildSaveCommand;
 import com.zjguide.service.dto.BuildSummary;
@@ -28,9 +31,21 @@ import java.util.List;
 public class BuildApi {
 
     private final BuildService buildService;
+    private final BuildCheckService buildCheckService;
 
-    public BuildApi(BuildService buildService) {
+    public BuildApi(BuildService buildService, BuildCheckService buildCheckService) {
         this.buildService = buildService;
+        this.buildCheckService = buildCheckService;
+    }
+
+    /**
+     * 攒机实时试算（B02）：按槽位明细返回总价与 block/warn，只读不落库。
+     *
+     * <p>游客可用（攒机页本身游客可访问，试算无副作用）；保存仍由下面的接口强制登录。</p>
+     */
+    @PostMapping("/check")
+    public ApiResponse<BuildCheckResult> check(@Valid @RequestBody BuildCheckRequest request) {
+        return ApiResponse.ok(buildCheckService.check(request.items()));
     }
 
     @PostMapping
