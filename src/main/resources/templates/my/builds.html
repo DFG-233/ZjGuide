@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${pageTitle}">我的配置</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<div th:replace="~{fragments/nav :: navbar}"></div>
+
+<main class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h1 class="h4 mb-1">我的配置</h1>
+            <p class="text-muted small mb-0">保存的配置方案在这里统一管理。</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary" th:href="@{/ai}">去 AI 导购</a>
+            <a class="btn btn-outline-secondary" th:href="@{/build}">去攒机</a>
+        </div>
+    </div>
+
+    <div id="pageAlert" class="alert d-none" role="alert"></div>
+
+    <div class="card">
+        <div class="card-body p-0">
+            <div id="emptyState" class="p-4 text-center text-muted d-none">
+                还没有保存的配置，去 AI 导购或攒机页生成并保存一套吧。
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0 align-middle d-none" id="buildTable">
+                    <thead>
+                        <tr>
+                            <th>标题</th>
+                            <th>来源</th>
+                            <th>状态</th>
+                            <th>总价</th>
+                            <th>更新时间</th>
+                            <th class="text-end">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="buildBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</main>
+
+<div class="modal fade" id="shareModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="shareTitle">分享方案</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div id="shareDraftHint" class="alert alert-warning py-2 d-none">
+                    方案当前为草稿，公开后才能通过分享链接浏览。
+                </div>
+                <div id="shareReady" class="d-none">
+                    <label for="shareLink" class="form-label">分享链接</label>
+                    <input type="text" class="form-control" id="shareLink" readonly>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
+                <button type="button" class="btn btn-primary d-none" id="publishFromShareBtn">保存为公开</button>
+                <button type="button" class="btn btn-primary d-none" id="copyShareBtn">复制链接</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/my-builds.js}"></script>
+</body>
+</html>
