@@ -40,6 +40,8 @@
                 <th:block th:if="${currentUser != null}">
                     <a class="nav-link" th:if="${currentUser.admin}"
                        th:href="@{/admin}">管理后台</a>
+                    <a class="nav-link" th:if="${currentUser.admin}"
+                       th:href="@{/admin/compat-rule}">兼容规则</a>
                     <span class="navbar-text ms-2"
                           th:text="${currentUser.nickname != null ? currentUser.nickname : currentUser.username}">用户</span>
                     <form th:action="@{/logout}" method="post" class="d-inline ms-2">

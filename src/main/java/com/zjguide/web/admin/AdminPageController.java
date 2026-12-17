@@ -5,7 +5,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 
 /**
- * 管理后台页面入口（A06）。
+ * 管理后台页面入口（A06、C04）。
  *
  * <p>按项目约定新增页面使用真实控制器而非 addViewController，确保公共导航栏可拿到 currentUser。</p>
  */
@@ -21,5 +21,11 @@ public class AdminPageController {
     public String aiConfigPage(Model model) {
         model.addAttribute("pageTitle", "AI 配置管理");
         return "admin/ai-config";
+    }
+
+    @GetMapping("/admin/compat-rule")
+    public String compatRulePage(Model model) {
+        model.addAttribute("pageTitle", "兼容规则管理");
+        return "admin/compat-rule";
     }
 }

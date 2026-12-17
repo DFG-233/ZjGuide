@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 /**
  * 管理员拦截测试：验证 /admin/** 的三级权限。
@@ -101,5 +102,29 @@ class AdminInterceptorTest {
         mockMvc.perform(get("/admin").session(adminSession))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/admin/ai-config"));
+    }
+
+    /** 管理员访问兼容规则页：返回 C04 页面视图。 */
+    @Test
+    void adminCanOpenCompatRulePage() throws Exception {
+        mockMvc.perform(get("/admin/compat-rule").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/compat-rule"))
+                .andExpect(content().string(containsString("兼容规则管理")));
+    }
+
+    /** 普通用户访问兼容规则页：403。 */
+    @Test
+    void normalUserCannotOpenCompatRulePage() throws Exception {
+        mockMvc.perform(get("/admin/compat-rule").session(userSession))
+                .andExpect(status().isForbidden());
+    }
+
+    /** 游客访问兼容规则页：跳登录页。 */
+    @Test
+    void anonymousCompatRulePageShouldRedirectToLogin() throws Exception {
+        mockMvc.perform(get("/admin/compat-rule"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/login?returnUrl=/admin/compat-rule"));
     }
 }
