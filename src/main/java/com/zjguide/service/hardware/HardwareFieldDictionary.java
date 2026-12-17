@@ -2,7 +2,9 @@ package com.zjguide.service.hardware;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 硬件详情页字段字典（H04）。
@@ -37,6 +39,12 @@ public final class HardwareFieldDictionary {
 
     /** 展示字段：九类各自的键与中文名。 */
     private static final Map<String, Map<String, String>> PARAM_LABELS = paramLabels();
+
+    /** 兼容必填键：字段字典 §3，后台保存前必须存在的键。 */
+    private static final Map<String, List<String>> REQUIRED_COMPAT_KEYS = buildRequiredCompatKeys();
+
+    /** 值为数组的兼容键；其余必填键按非空标量校验。 */
+    private static final Set<String> ARRAY_COMPAT_KEYS = Set.of("supportedFormFactors", "supportedSockets");
 
     /** 单位表：同一个键在所有类目里单位一致。 */
     private static final Map<String, String> UNITS = labels(
@@ -79,6 +87,16 @@ public final class HardwareFieldDictionary {
         return UNITS.get(key);
     }
 
+    /** 类目的兼容必填键；未知类目返回空表。 */
+    public static List<String> requiredCompatKeys(String category) {
+        return REQUIRED_COMPAT_KEYS.getOrDefault(category, List.of());
+    }
+
+    /** 该兼容键是否为数组类型。 */
+    public static boolean isArrayCompatKey(String key) {
+        return ARRAY_COMPAT_KEYS.contains(key);
+    }
+
     private static Map<String, Map<String, String>> paramLabels() {
         Map<String, Map<String, String>> byCategory = new LinkedHashMap<>();
         byCategory.put("CPU", labels(
@@ -110,6 +128,20 @@ public final class HardwareFieldDictionary {
                 "panel", "面板类型",
                 "refreshHz", "刷新率",
                 "responseMs", "响应时间"));
+        return Collections.unmodifiableMap(byCategory);
+    }
+
+    private static Map<String, List<String>> buildRequiredCompatKeys() {
+        Map<String, List<String>> byCategory = new LinkedHashMap<>();
+        byCategory.put("CPU", List.of("socket", "tdp"));
+        byCategory.put("MOTHERBOARD", List.of("socket", "memoryType", "formFactor", "m2Slots"));
+        byCategory.put("RAM", List.of("memoryType", "capacityGb"));
+        byCategory.put("GPU", List.of("lengthMm", "tdp", "powerConnector8pinCount"));
+        byCategory.put("SSD", List.of("interface"));
+        byCategory.put("PSU", List.of("wattage", "pcie8pinCount"));
+        byCategory.put("CASE", List.of("supportedFormFactors", "maxGpuLengthMm", "maxCoolerHeightMm"));
+        byCategory.put("COOLER", List.of("supportedSockets", "heightMm"));
+        byCategory.put("MONITOR", List.of("resolution"));
         return Collections.unmodifiableMap(byCategory);
     }
 

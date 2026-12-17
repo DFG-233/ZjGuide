@@ -34,4 +34,10 @@ public class AdminPageController {
         model.addAttribute("pageTitle", "兼容规则管理");
         return "admin/compat-rule";
     }
+
+    @GetMapping("/admin/hardware")
+    public String hardwarePage(Model model) {
+        model.addAttribute("pageTitle", "硬件库管理");
+        return "admin/hardware";
+    }
 }
