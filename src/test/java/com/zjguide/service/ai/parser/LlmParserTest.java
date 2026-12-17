@@ -1,7 +1,11 @@
 package com.zjguide.service.ai.parser;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.zjguide.domain.entity.AiConfig;
+import com.zjguide.domain.entity.AiPrompt;
 import com.zjguide.domain.mapper.AiConfigMapper;
+import com.zjguide.domain.mapper.AiPromptMapper;
+import com.zjguide.service.ai.AiPromptService;
 import com.zjguide.service.ai.Purpose;
 import com.zjguide.service.ai.crypto.ApiKeyCipher;
 import com.zjguide.service.ai.dto.AiRequirement;
@@ -17,6 +21,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,6 +44,12 @@ class LlmParserTest {
 
     @Autowired
     private ApiKeyCipher realCipher;
+
+    @Autowired
+    private AiPromptMapper promptMapper;
+
+    @Autowired
+    private AiPromptService promptService;
 
     /** 让测试能设置加密密钥（真实实现从环境变量读，测试环境没有）。 */
     private ApiKeyCipher cipherWithSecret() {
@@ -64,8 +75,13 @@ class LlmParserTest {
     }
 
     private LlmParser parserWithCall(Function<LlmRequest, LlmCallResult> behavior) {
+        return parserWithCallAndPrompt(behavior, promptService);
+    }
+
+    private LlmParser parserWithCallAndPrompt(Function<LlmRequest, LlmCallResult> behavior,
+                                              AiPromptService promptSvc) {
         LlmTransport transport = behavior::apply;
-        return new LlmParser(configMapper, cipherWithSecret(), transport);
+        return new LlmParser(configMapper, cipherWithSecret(), transport, promptSvc);
     }
 
     // ---------- 无配置 / 无密钥：不应发起调用 ----------
@@ -230,6 +246,102 @@ class LlmParserTest {
         LlmParser parser = parserWith(req -> "");
 
         assertTrue(parser.parse("测试").isEmpty());
+    }
+
+    // ---------- A07 提示词读取 ----------
+
+    @Test
+    void defaultPromptShouldBeUsedWhenNoActivePromptExists() {
+        clearActivePrompts();
+        saveDefaultConfig("sk-test");
+        AtomicReference<LlmRequest> captured = new AtomicReference<>();
+        LlmParser parser = parserWithCall(req -> {
+            captured.set(req);
+            return new LlmCallResult("{\"budget\":5000,\"purpose\":\"OFFICE\",\"confidence\":0.9}", null, 0L);
+        });
+
+        parser.parseOutcome("5000办公");
+
+        assertEquals(LlmParser.SYSTEM_PROMPT.trim(), captured.get().systemPrompt().trim());
+    }
+
+    @Test
+    void activeCustomPromptShouldBePassedToTransport() {
+        saveDefaultConfig("sk-test");
+        String custom = "自定义解析提示词：只输出 JSON，包含 budget 与 purpose 字段。";
+        promptMapper.update(null, new LambdaUpdateWrapper<AiPrompt>()
+                .eq(AiPrompt::getCode, "PARSE")
+                .set(AiPrompt::getEnabled, 0));
+        AiPrompt prompt = new AiPrompt();
+        prompt.setCode("PARSE");
+        prompt.setVersion(999);
+        prompt.setContent(custom);
+        prompt.setEnabled(1);
+        promptMapper.insert(prompt);
+        AtomicReference<LlmRequest> captured = new AtomicReference<>();
+        LlmParser parser = parserWithCall(req -> {
+            captured.set(req);
+            return new LlmCallResult("{\"budget\":5000,\"purpose\":\"OFFICE\",\"confidence\":0.9}", null, 0L);
+        });
+
+        parser.parseOutcome("5000办公");
+
+        assertEquals(custom, captured.get().systemPrompt());
+    }
+
+    @Test
+    void rollbackShouldUseNewlyActivatedPrompt() {
+        saveDefaultConfig("sk-test");
+        String v1 = "旧解析提示词：只输出 JSON，包含 budget 与 purpose 字段。";
+        String v2 = "新解析提示词：只输出 JSON，包含 budget 与 purpose 与 confidence 字段。";
+        promptMapper.update(null, new LambdaUpdateWrapper<AiPrompt>()
+                .eq(AiPrompt::getCode, "PARSE")
+                .set(AiPrompt::getEnabled, 0));
+        AiPrompt p1 = insertPrompt("PARSE", 901, v1, 0);
+        insertPrompt("PARSE", 902, v2, 1);
+        AtomicReference<LlmRequest> captured = new AtomicReference<>();
+        LlmParser parser = parserWithCall(req -> {
+            captured.set(req);
+            return new LlmCallResult("{\"budget\":5000,\"purpose\":\"OFFICE\",\"confidence\":0.9}", null, 0L);
+        });
+
+        parser.parseOutcome("5000办公");
+        assertEquals(v2, captured.get().systemPrompt());
+
+        promptService.enable(p1.getId());
+        parser.parseOutcome("5000办公");
+        assertEquals(v1, captured.get().systemPrompt());
+    }
+
+    @Test
+    void promptReadFailureShouldFallbackToDefaultPrompt() {
+        saveDefaultConfig("sk-test");
+        AiPromptService broken = new AiPromptService(null);
+        AtomicReference<LlmRequest> captured = new AtomicReference<>();
+        LlmParser parser = parserWithCallAndPrompt(req -> {
+            captured.set(req);
+            return new LlmCallResult("{\"budget\":5000,\"purpose\":\"OFFICE\",\"confidence\":0.9}", null, 0L);
+        }, broken);
+
+        parser.parseOutcome("5000办公");
+
+        assertEquals(LlmParser.SYSTEM_PROMPT.trim(), captured.get().systemPrompt().trim());
+    }
+
+    private void clearActivePrompts() {
+        promptMapper.update(null, new LambdaUpdateWrapper<AiPrompt>()
+                .eq(AiPrompt::getCode, "PARSE")
+                .set(AiPrompt::getEnabled, 0));
+    }
+
+    private AiPrompt insertPrompt(String code, int version, String content, int enabled) {
+        AiPrompt prompt = new AiPrompt();
+        prompt.setCode(code);
+        prompt.setVersion(version);
+        prompt.setContent(content);
+        prompt.setEnabled(enabled);
+        promptMapper.insert(prompt);
+        return prompt;
     }
 
     // ---------- A05 调用元数据 ----------

@@ -23,6 +23,12 @@ public class AdminPageController {
         return "admin/ai-config";
     }
 
+    @GetMapping("/admin/ai-prompts")
+    public String aiPromptsPage(Model model) {
+        model.addAttribute("pageTitle", "提示词管理");
+        return "admin/ai-prompts";
+    }
+
     @GetMapping("/admin/compat-rule")
     public String compatRulePage(Model model) {
         model.addAttribute("pageTitle", "兼容规则管理");
