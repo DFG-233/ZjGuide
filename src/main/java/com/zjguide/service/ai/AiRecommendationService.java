@@ -7,6 +7,8 @@ import com.zjguide.service.RecommendResultService;
 import com.zjguide.service.ai.dto.AiRecommendRequest;
 import com.zjguide.service.ai.dto.AiRecommendResponse;
 import com.zjguide.service.ai.dto.AiRequirement;
+import com.zjguide.service.ai.explain.AiExplainService;
+import com.zjguide.service.ai.explain.ExplainOutcome;
 import com.zjguide.service.ai.parser.LlmParseOutcome;
 import com.zjguide.service.ai.parser.LlmParser;
 import com.zjguide.service.ai.parser.ParseResult;
@@ -51,23 +53,26 @@ public class AiRecommendationService {
     private final LlmParser llmParser;
     private final RuleBasedParser ruleBasedParser;
     private final RecommendResultService recommendResultService;
+    private final AiExplainService explainService;
 
     @Autowired
     public AiRecommendationService(AiCallLogRecorder callLogRecorder,
                                    LlmParser llmParser,
                                    RuleBasedParser ruleBasedParser,
-                                   RecommendResultService recommendResultService) {
+                                   RecommendResultService recommendResultService,
+                                   AiExplainService explainService) {
         this.callLogRecorder = callLogRecorder;
         this.llmParser = llmParser;
         this.ruleBasedParser = ruleBasedParser;
         this.recommendResultService = recommendResultService;
+        this.explainService = explainService;
     }
 
-    /** 兼容旧测试构造：不带 R04 能力，生成阶段返回空方案。 */
+    /** 兼容旧测试构造：不带 R04/A04 能力，生成阶段返回空方案。 */
     AiRecommendationService(AiCallLogRecorder callLogRecorder,
                             LlmParser llmParser,
                             RuleBasedParser ruleBasedParser) {
-        this(callLogRecorder, llmParser, ruleBasedParser, null);
+        this(callLogRecorder, llmParser, ruleBasedParser, null, null);
     }
 
     /** 内部解析结果：对外契约 + 调用日志元数据。 */
@@ -130,7 +135,12 @@ public class AiRecommendationService {
             response.setStage(AiRecommendResponse.Stage.RECOMMENDED);
             List<RecommendedBuild> builds = recommendResultService == null
                     ? List.of() : recommendResultService.recommend(requirement);
-            response.setBuilds(new ArrayList<>(builds));
+            ExplainOutcome explained = builds.isEmpty() || explainService == null
+                    ? new ExplainOutcome(builds, false)
+                    : explainService.explain(requirement, builds);
+            response.setBuilds(new ArrayList<>(explained.builds()));
+            response.setExplanationFallback(explained.fallback());
+            response.setExplanationNotice(explained.fallback() ? "部分选型理由使用模板文案" : null);
             response.setNotice(builds.isEmpty()
                     ? "当前预算与条件下没有可用方案，请调整预算或需求后重试"
                     : (parsed.result().fallback() ? "AI 服务不可用，已使用规则推荐" : null));
