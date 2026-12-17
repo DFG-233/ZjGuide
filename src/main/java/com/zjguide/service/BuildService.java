@@ -51,6 +51,8 @@ public class BuildService {
     private static final Set<String> ALLOWED_SOURCES = Set.of("MANUAL", "AI");
     private static final Set<String> ALLOWED_STATUS = Set.of("0", "1");
     private static final int STATUS_ENABLED = 1;
+    /** build.status=1：公开方案，游客可凭分享码浏览。 */
+    private static final int STATUS_PUBLIC = 1;
 
     private final BuildMapper buildMapper;
     private final BuildItemMapper buildItemMapper;
@@ -142,6 +144,25 @@ public class BuildService {
     public BuildDetail getMine(Long id) {
         Long userId = currentUserService.requireLogin().id();
         return toDetail(requireOwned(id, userId));
+    }
+
+    /**
+     * 游客按分享码只读浏览公开方案（B04）。
+     *
+     * <p>仅 {@code status=1} 公开方案可见；草稿、下架、不存在或空码统一按 404，
+     * 避免通过错误差异枚举方案存在性。只读，不触碰任何写入路径。</p>
+     */
+    @Transactional(readOnly = true)
+    public BuildDetail getSharedByCode(String shareCode) {
+        if (shareCode == null || shareCode.isBlank()) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "方案不存在或未公开");
+        }
+        Build build = buildMapper.selectOne(new LambdaQueryWrapper<Build>()
+                .eq(Build::getShareCode, shareCode.trim()));
+        if (build == null || build.getStatus() == null || build.getStatus() != STATUS_PUBLIC) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "方案不存在或未公开");
+        }
+        return toDetail(build);
     }
 
     private Build requireOwned(Long id, Long userId) {
