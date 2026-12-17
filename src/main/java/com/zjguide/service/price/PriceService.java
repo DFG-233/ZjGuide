@@ -16,9 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 平台报价快照读取与时效判定（P01）。
@@ -60,9 +63,39 @@ public class PriceService {
         if (hardware == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "硬件不存在");
         }
-        Map<String, Price> latest = latestSnapshotByPlatform(hardwareId);
+        Map<Long, Map<String, Price>> snapshots = latestSnapshotByPlatform(List.of(hardwareId));
+        return buildHardwareView(hardware, snapshots.getOrDefault(hardwareId, Map.of()), LocalDateTime.now());
+    }
+
+    /**
+     * 批量读取报价视图，供攒机一键算价使用，避免九槽位逐件请求。
+     *
+     * <p>批量语义容忍脏 ID：不存在的 ID 直接跳过，不抛异常；调用方需要严格校验时自行比对返回的 ID 集合。</p>
+     */
+    @Transactional(readOnly = true)
+    public List<HardwarePriceView> viewPricesBatch(Collection<Long> hardwareIds) {
+        if (hardwareIds == null || hardwareIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = hardwareIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Hardware> byId = new LinkedHashMap<>();
+        for (Hardware hardware : hardwareMapper.selectBatchIds(ids)) {
+            byId.put(hardware.getId(), hardware);
+        }
+        Map<Long, Map<String, Price>> snapshots = latestSnapshotByPlatform(ids);
         LocalDateTime now = LocalDateTime.now();
 
+        List<HardwarePriceView> result = new ArrayList<>(byId.size());
+        for (Hardware hardware : byId.values()) {
+            result.add(buildHardwareView(hardware, snapshots.getOrDefault(hardware.getId(), Map.of()), now));
+        }
+        return List.copyOf(result);
+    }
+
+    private HardwarePriceView buildHardwareView(Hardware hardware, Map<String, Price> latest, LocalDateTime now) {
         List<PlatformPriceView> views = new ArrayList<>(PLATFORM_ORDER.size());
         for (String platform : PLATFORM_ORDER) {
             views.add(buildPlatformView(platform, latest.get(platform), hardware.getRefPrice(), now));
@@ -80,6 +113,7 @@ public class PriceService {
 
         return new HardwarePriceView(
                 hardware.getId(),
+                hardware.getCategory(),
                 hardware.getBrand(),
                 hardware.getModel(),
                 hardware.getRefPrice(),
@@ -121,14 +155,15 @@ public class PriceService {
         return snapshot;
     }
 
-    private Map<String, Price> latestSnapshotByPlatform(Long hardwareId) {
+    private Map<Long, Map<String, Price>> latestSnapshotByPlatform(Collection<Long> hardwareIds) {
         List<Price> rows = priceMapper.selectList(new LambdaQueryWrapper<Price>()
-                .eq(Price::getHardwareId, hardwareId)
+                .in(Price::getHardwareId, hardwareIds)
                 .orderByDesc(Price::getFetchedAt)
                 .orderByDesc(Price::getId));
-        Map<String, Price> latest = new HashMap<>();
+        Map<Long, Map<String, Price>> latest = new HashMap<>();
         for (Price row : rows) {
-            latest.putIfAbsent(row.getPlatform(), row);
+            latest.computeIfAbsent(row.getHardwareId(), key -> new HashMap<>())
+                    .putIfAbsent(row.getPlatform(), row);
         }
         return latest;
     }
