@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zjguide.domain.entity.AiConfig;
 import com.zjguide.domain.mapper.AiConfigMapper;
+import com.zjguide.service.ai.AiPromptService;
 import com.zjguide.service.ai.Purpose;
 import com.zjguide.service.ai.crypto.ApiKeyCipher;
 import com.zjguide.service.ai.dto.AiRequirement;
@@ -14,6 +15,7 @@ import com.zjguide.service.ai.llm.LlmRequest;
 import com.zjguide.service.ai.llm.LlmTransport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -39,7 +41,7 @@ public class LlmParser {
 
     private static final Logger log = LoggerFactory.getLogger(LlmParser.class);
 
-    /** 解析用的系统提示词。A07 会改为可版本化管理，A02 先写死。 */
+    /** 解析用的默认系统提示词；未启用自定义 PARSE 提示词时使用。 */
     static final String SYSTEM_PROMPT = """
             你是一个装机需求解析器。从用户描述中提取字段，只输出 JSON，不要任何解释文字。
 
@@ -63,12 +65,20 @@ public class LlmParser {
     private final AiConfigMapper configMapper;
     private final ApiKeyCipher apiKeyCipher;
     private final LlmTransport transport;
+    private final AiPromptService promptService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public LlmParser(AiConfigMapper configMapper, ApiKeyCipher apiKeyCipher, LlmTransport transport) {
+        this(configMapper, apiKeyCipher, transport, null);
+    }
+
+    @Autowired
+    public LlmParser(AiConfigMapper configMapper, ApiKeyCipher apiKeyCipher, LlmTransport transport,
+                     AiPromptService promptService) {
         this.configMapper = configMapper;
         this.apiKeyCipher = apiKeyCipher;
         this.transport = transport;
+        this.promptService = promptService;
     }
 
     /**
@@ -105,6 +115,7 @@ public class LlmParser {
             return LlmParseOutcome.failed(null, null, null, "未配置模型密钥");
         }
 
+        String systemPrompt = resolveSystemPrompt();
         long startedAt = System.nanoTime();
         LlmCallResult callResult;
         try {
@@ -114,7 +125,7 @@ public class LlmParser {
                     config.getModel(),
                     config.getTemperature() == null ? 0.3 : config.getTemperature().doubleValue(),
                     config.getTimeoutSeconds() == null ? 20 : config.getTimeoutSeconds(),
-                    SYSTEM_PROMPT,
+                    systemPrompt,
                     text));
         } catch (LlmException ex) {
             // 只记录状态码与消息，异常本身不含密钥
@@ -130,6 +141,20 @@ public class LlmParser {
             return LlmParseOutcome.failed(config.getModel(), callResult.tokens(), latencyMs, "模型返回非法 JSON");
         }
         return LlmParseOutcome.success(validated.get(), config.getModel(), callResult.tokens(), latencyMs);
+    }
+
+    /** 读取启用中的 PARSE 提示词；未注入提示词服务或读取失败时使用默认提示词。 */
+    private String resolveSystemPrompt() {
+        if (promptService == null) {
+            return SYSTEM_PROMPT;
+        }
+        try {
+            String active = promptService.getActiveContent(AiPromptService.CODE_PARSE);
+            return StringUtils.hasText(active) ? active : SYSTEM_PROMPT;
+        } catch (RuntimeException ex) {
+            log.warn("读取解析提示词失败，使用默认提示词：{}", ex.getClass().getSimpleName());
+            return SYSTEM_PROMPT;
+        }
     }
 
     /**
