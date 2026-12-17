@@ -39,7 +39,7 @@ public class HardwareApi {
         return ApiResponse.ok(hardwareQueryService.categorySummaries());
     }
 
-    /** 列表查询：类目、品牌、价格区间、排序、分页。 */
+    /** 列表查询：类目、品牌、价格区间、关键字、排序、分页。 */
     @GetMapping
     public ApiResponse<HardwarePageResult> list(HardwareQueryForm form) {
         return ApiResponse.ok(hardwareQueryService.list(
@@ -47,6 +47,7 @@ public class HardwareApi {
                 form.getBrands(),
                 form.getMinPrice(),
                 form.getMaxPrice(),
+                form.getKeyword(),
                 form.getSort(),
                 form.getPage(),
                 form.getSize()));
