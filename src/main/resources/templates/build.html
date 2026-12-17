@@ -12,17 +12,121 @@
 <div th:replace="~{fragments/nav :: navbar}"></div>
 
 <main class="container py-4">
-    <h1 class="h3">模拟攒机</h1>
-    <p class="text-muted">九槽位选配、实时总价、兼容阻断与提醒。</p>
-    <div class="alert alert-secondary">
-        此页面为骨架占位，等待实现。负责范围：丙包：攒机与规则。
+    <div class="d-flex align-items-end justify-content-between flex-wrap gap-2">
+        <div>
+            <h1 class="h3 mb-1">模拟攒机</h1>
+            <p class="text-muted mb-0">九个槽位逐项选件，可调数量，显示器可标记不需要。价格取有效最低价，与硬件库同源。</p>
+        </div>
+        <div class="text-end">
+            <div class="text-muted small">预估合计</div>
+            <div class="fs-4 fw-bold" id="grandTotal">¥0.00</div>
+        </div>
+    </div>
+
+    <div class="alert alert-info d-none mt-3" id="buildNotice" role="alert"></div>
+
+    <!-- 九槽位 -->
+    <div class="row g-3 mt-3" id="slotGrid">
+        <div class="col-12 col-md-6 col-xl-4 slot-card" th:each="slot : ${slots}"
+             th:attr="data-slot=${slot.code}">
+            <div class="card h-100">
+                <div class="card-header d-flex align-items-center justify-content-between">
+                    <span th:text="${slot.label}">槽位</span>
+                    <span class="badge text-bg-secondary" th:text="${slot.code}">CODE</span>
+                </div>
+                <div class="card-body">
+                    <div class="slot-empty text-muted small" th:attr="data-empty-for=${slot.code}">
+                        尚未选件
+                    </div>
+                    <div class="slot-selected d-none" th:attr="data-selected-for=${slot.code}">
+                        <div class="fw-semibold slot-model" th:attr="data-model-for=${slot.code}"></div>
+                        <div class="small text-muted">
+                            <span th:attr="data-price-for=${slot.code}"></span>
+                            <span th:attr="data-note-for=${slot.code}"></span>
+                        </div>
+                    </div>
+
+                    <div class="d-flex align-items-center gap-2 mt-3">
+                        <span class="small text-muted mb-0">数量</span>
+                        <input type="number" class="form-control form-control-sm slot-qty"
+                               min="1" max="9" value="1" style="width:72px"
+                               th:attr="data-qty-for=${slot.code}">
+                    </div>
+
+                    <div class="form-check mt-2" th:if="${slot.optional}">
+                        <input class="form-check-input slot-not-needed" type="checkbox"
+                               th:attr="data-notneeded-for=${slot.code}">
+                        <label class="form-check-label small">不需要此槽位（如无需显示器）</label>
+                    </div>
+                </div>
+                <div class="card-footer d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-primary btn-pick"
+                            th:attr="data-pick-for=${slot.code}">选择</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary btn-clear"
+                            th:attr="data-clear-for=${slot.code}">移除</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex align-items-center gap-2 mt-4">
+        <button type="button" class="btn btn-success" id="saveBtn">保存方案</button>
+        <span class="text-muted small" id="selectedCount">已选 0 件</span>
     </div>
 </main>
 
+<!-- 选件弹层 -->
+<div class="modal fade" id="pickModal" tabindex="-1" aria-labelledby="pickModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title" id="pickModalLabel">选择硬件</h5>
+                    <small class="text-muted" id="pickModalHint"></small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-2 mb-3">
+                    <div class="col-12 col-md-6">
+                        <input type="search" class="form-control" id="pickKeyword" maxlength="60"
+                               placeholder="搜索型号 / 品牌 / 别名">
+                    </div>
+                    <div class="col-8 col-md-4">
+                        <select class="form-select" id="pickSort">
+                            <option value="">默认排序</option>
+                            <option value="price_asc">价格从低到高</option>
+                            <option value="price_desc">价格从高到低</option>
+                            <option value="perf_asc">性能从低到高</option>
+                            <option value="perf_desc">性能从高到低</option>
+                        </select>
+                    </div>
+                    <div class="col-4 col-md-2">
+                        <button type="button" class="btn btn-outline-secondary w-100" id="pickReset">重置</button>
+                    </div>
+                </div>
+
+                <div id="pickResults">
+                    <div class="text-muted small">加载中…</div>
+                </div>
+                <div class="d-flex justify-content-center mt-3 d-none" id="pickPager">
+                    <button type="button" class="btn btn-sm btn-outline-secondary me-2" id="pickPrev">上一页</button>
+                    <span class="align-self-center small" id="pickPageInfo"></span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="pickNext">下一页</button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <footer class="container py-4 text-muted small border-top">
-    ZjGuide · 攒机指南 · 项目骨架 · 当前模块：攒机
+    ZjGuide · 攒机指南 · 价格取有效最低价，缺价显示「暂无报价」，参考价以页面提示为准
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/build.js}"></script>
 </body>
 </html>

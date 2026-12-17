@@ -1,9 +1,14 @@
 package com.zjguide.web.controller;
 
+import com.zjguide.service.dto.BuildSlotView;
+import com.zjguide.service.hardware.HardwareCategory;
 import com.zjguide.service.hardware.HardwareQueryService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * 静态展示页面。
@@ -33,11 +38,22 @@ public class HomeController {
         return renderIndex(model);
     }
 
-    /** 模拟攒机页（占位，待 B01 实现）。 */
+    /** 模拟攒机页（B01）：九槽位服务端渲染，选件交互见 build.js。 */
     @GetMapping("/build")
     public String build(Model model) {
         model.addAttribute("pageTitle", "模拟攒机");
+        model.addAttribute("slots", buildSlots());
         return "build";
+    }
+
+    /** 九个槽位视图，顺序与枚举一致；显示器标记为「可不需要」。 */
+    private List<BuildSlotView> buildSlots() {
+        return Arrays.stream(HardwareCategory.values())
+                .map(category -> new BuildSlotView(
+                        category.code(),
+                        category.label(),
+                        category == HardwareCategory.MONITOR))
+                .toList();
     }
 
     /** 性能天梯图（占位，待 P04 实现）。 */
