@@ -40,4 +40,10 @@ public class AdminPageController {
         model.addAttribute("pageTitle", "硬件库管理");
         return "admin/hardware";
     }
+
+    @GetMapping("/admin/price")
+    public String pricePage(Model model) {
+        model.addAttribute("pageTitle", "报价管理");
+        return "admin/price";
+    }
 }
