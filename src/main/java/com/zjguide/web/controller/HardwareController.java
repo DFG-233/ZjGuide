@@ -1,21 +1,40 @@
 package com.zjguide.web.controller;
 
+import com.zjguide.service.hardware.HardwareDetailService;
+import com.zjguide.service.hardware.dto.HardwareDetail;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 
 /**
- * 硬件库页面。
+ * 硬件库页面：列表（H02）与详情（H04）。
  *
- * <p>筛选与分页由页面脚本调用 {@code /api/hardware}，条件写在 URL 里，可直接分享。</p>
+ * <p>筛选与分页由页面脚本调用 {@code /api/hardware}；详情页服务端直出，
+ * 保证分享链接打开即可看到价格，不必等第二次请求。</p>
  */
 @Controller
 public class HardwareController {
+
+    private final HardwareDetailService hardwareDetailService;
+
+    public HardwareController(HardwareDetailService hardwareDetailService) {
+        this.hardwareDetailService = hardwareDetailService;
+    }
 
     /** 硬件列表页（H02）。 */
     @GetMapping("/hardware")
     public String list(Model model) {
         model.addAttribute("pageTitle", "硬件库");
         return "hardware-list";
+    }
+
+    /** 硬件详情页（H04）。不存在时由全局异常处理返回 404。 */
+    @GetMapping("/hardware/{id}")
+    public String detail(@PathVariable Long id, Model model) {
+        HardwareDetail detail = hardwareDetailService.detail(id);
+        model.addAttribute("pageTitle", detail.brand() + " " + detail.model());
+        model.addAttribute("detail", detail);
+        return "hardware-detail";
     }
 }

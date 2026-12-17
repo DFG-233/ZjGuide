@@ -6,6 +6,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -86,6 +87,33 @@ class HardwareApiTest {
                 .andExpect(jsonPath("$.data[0].label").value("处理器"))
                 .andExpect(jsonPath("$.data[0].onSaleCount").value(4))
                 .andExpect(jsonPath("$.data[8].category").value("MONITOR"));
+    }
+
+    @Test
+    void shouldReturnDetailWithParamsAndThreePlatforms() throws Exception {
+        mockMvc.perform(get("/api/hardware/12"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.id").value(12))
+                .andExpect(jsonPath("$.data.category").value("GPU"))
+                .andExpect(jsonPath("$.data.categoryLabel").value("显卡"))
+                .andExpect(jsonPath("$.data.perfScore").value(60))
+                .andExpect(jsonPath("$.data.params.length()").value(2))
+                .andExpect(jsonPath("$.data.compatTags.length()").value(17))
+                .andExpect(jsonPath("$.data.compatTags[?(@.label == '显卡长度')].value", contains("231 mm")))
+                .andExpect(jsonPath("$.data.platforms.length()").value(3))
+                .andExpect(jsonPath("$.data.platforms[0].platform").value("JD"))
+                .andExpect(jsonPath("$.data.platforms[0].platformLabel").value("京东"))
+                .andExpect(jsonPath("$.data.platforms[0].status").value("REFERENCE_PRICE"))
+                .andExpect(jsonPath("$.data.platforms[1].status").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.data.platforms[1].price").doesNotExist());
+    }
+
+    @Test
+    void shouldReturnNotFoundForUnknownHardwareDetail() throws Exception {
+        mockMvc.perform(get("/api/hardware/999999"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(404));
     }
 
     @Test

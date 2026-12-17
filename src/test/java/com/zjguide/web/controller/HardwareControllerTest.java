@@ -42,4 +42,23 @@ class HardwareControllerTest {
                 .andExpect(view().name("hardware-list"))
                 .andExpect(content().string(containsString("硬件库")));
     }
+
+    @Test
+    void detailPageShouldKeepThreePlatformSlots() throws Exception {
+        mockMvc.perform(get("/hardware/1"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("hardware-detail"))
+                .andExpect(content().string(containsString("处理器")))
+                .andExpect(content().string(containsString("核心数")))
+                .andExpect(content().string(containsString("京东")))
+                .andExpect(content().string(containsString("淘宝")))
+                .andExpect(content().string(containsString("拼多多")))
+                .andExpect(content().string(containsString("暂无报价")));
+    }
+
+    @Test
+    void unknownDetailPageShouldReturn404() throws Exception {
+        mockMvc.perform(get("/hardware/999999"))
+                .andExpect(status().isNotFound());
+    }
 }
