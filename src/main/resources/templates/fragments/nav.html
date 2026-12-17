@@ -38,6 +38,7 @@
 
                 <!-- 已登录 -->
                 <th:block th:if="${currentUser != null}">
+                    <a class="nav-link" th:href="@{/my/builds}">我的配置</a>
                     <a class="nav-link" th:if="${currentUser.admin}"
                        th:href="@{/admin}">管理后台</a>
                     <a class="nav-link" th:if="${currentUser.admin}"

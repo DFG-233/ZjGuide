@@ -340,9 +340,68 @@
             });
             table.appendChild(tbody);
             bodyEl.appendChild(table);
+            var actions = el('div', 'd-flex justify-content-end gap-2 mt-3');
+            var saveBtn = el('button', 'btn btn-sm btn-primary', '保存到我的配置');
+            saveBtn.type = 'button';
+            saveBtn.addEventListener('click', function () { saveBuildToMy(b, index + 1, saveBtn); });
+            actions.appendChild(saveBtn);
+            bodyEl.appendChild(actions);
             card.appendChild(bodyEl);
             col.appendChild(card);
             buildList.appendChild(col);
+        });
+    }
+
+    /** 将一套 AI 方案保存为我的配置草稿（复用 B03 POST /api/build）。 */
+    function saveBuildToMy(b, index, btn) {
+        var picks = b.picks || {};
+        var slotOrder = ['CPU','MOTHERBOARD','RAM','GPU','SSD','PSU','CASE','COOLER','MONITOR'];
+        var items = [];
+        slotOrder.forEach(function (slot) {
+            var pick = picks[slot];
+            if (pick && pick.hardwareId != null) {
+                items.push({ hardwareId: pick.hardwareId, category: slot, qty: 1 });
+            }
+        });
+        if (items.length === 0) {
+            showNotice('该方案缺少配件，无法保存');
+            return;
+        }
+        btn.disabled = true;
+        btn.textContent = '保存中…';
+        fetch('/api/build', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: 'AI 方案 ' + index, source: 'AI', status: 0, items: items })
+        }).then(function (resp) {
+            return resp.json().catch(function () { return null; }).then(function (json) {
+                if (resp.status === 401) { throw { code: 401 }; }
+                if (!resp.ok || !json || json.code !== 0) {
+                    throw { code: json ? json.code : resp.status, message: (json && json.message) || '保存失败' };
+                }
+                return json.data;
+            });
+        }).then(function (saved) {
+            btn.textContent = '已保存';
+            btn.classList.remove('btn-primary');
+            btn.classList.add('btn-success');
+            showNotice('已保存到我的配置（草稿），可在“我的配置”中查看');
+            var link = document.createElement('a');
+            link.href = '/my/builds/' + encodeURIComponent(saved.id);
+            link.textContent = '查看我的配置';
+            link.className = 'ms-2 small';
+            btn.parentNode.appendChild(link);
+        }).catch(function (err) {
+            btn.disabled = false;
+            btn.textContent = '保存到我的配置';
+            if (err && err.code === 401) {
+                handleError({ code: 401 });
+            } else if (err && err.code >= 400 && err.code < 500) {
+                showNotice(err.message || '保存失败，请检查方案内容');
+            } else {
+                showNotice('保存失败，请稍后重试');
+            }
         });
     }
 
