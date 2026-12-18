@@ -17,8 +17,10 @@
     var itemBody = document.getElementById('itemBody');
     var saveBtn = document.getElementById('saveBuildBtn');
     var deleteBtn = document.getElementById('deleteBuildBtn');
+    var favoriteBtn = document.getElementById('favoriteBtn');
 
     var build = null;
+    var favorited = false;
 
     function showAlert(message, type) {
         if (!message) {
@@ -121,10 +123,32 @@
         });
     }
 
+    function updateFavoriteBtn() {
+        if (!favoriteBtn) { return; }
+        favoriteBtn.classList.remove('d-none');
+        favoriteBtn.textContent = favorited ? '已收藏' : '收藏';
+        favoriteBtn.className = 'btn ' + (favorited ? 'btn-outline-success' : 'btn-outline-primary');
+    }
+
+    function toggleFavorite() {
+        if (!favoriteBtn) { return; }
+        request('/api/build/' + encodeURIComponent(buildId) + '/favorite', { method: favorited ? 'DELETE' : 'POST' })
+            .then(function (state) {
+                favorited = !!(state && state.favorited);
+                updateFavoriteBtn();
+                showAlert(favorited ? '已收藏该方案' : '已取消收藏', 'success');
+            })
+            .catch(handleError);
+    }
+
     function load() {
         return request('/api/build/' + encodeURIComponent(buildId)).then(function (data) {
             build = data;
             render();
+            return request('/api/build/' + encodeURIComponent(buildId) + '/favorite').then(function (s) {
+                favorited = !!(s && s.favorited);
+                updateFavoriteBtn();
+            });
         }).catch(handleError);
     }
 
@@ -160,6 +184,7 @@
     }
 
     saveBtn.addEventListener('click', save);
+    if (favoriteBtn) { favoriteBtn.addEventListener('click', toggleFavorite); }
     deleteBtn.addEventListener('click', function () {
         if (!build) { return; }
         if (!window.confirm('确定删除「' + build.title + '」？删除后不可恢复。')) { return; }

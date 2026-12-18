@@ -20,7 +20,10 @@
                 · 分享码 <code id="shareCodeText" th:text="${detail.shareCode}">code</code>
             </p>
         </div>
-        <a class="btn btn-outline-secondary" th:href="@{/my/builds}">返回我的配置</a>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-outline-primary d-none" id="favoriteBtn">收藏</button>
+            <a class="btn btn-outline-secondary" th:href="@{/my/builds}">返回我的配置</a>
+        </div>
     </div>
 
     <div id="pageAlert" class="alert d-none" role="alert"></div>

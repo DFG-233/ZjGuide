@@ -5,6 +5,7 @@
     'use strict';
 
     var builds = [];
+    var favoriteStates = {};
     var shareModal = null;
     var currentShare = null;
 
@@ -121,6 +122,8 @@
             var ops = el('td', 'text-end');
             var wrap = el('div', 'd-inline-flex gap-1 flex-wrap justify-content-end');
             wrap.appendChild(btn('查看/编辑', 'btn-outline-primary', function () { window.location.href = '/my/builds/' + encodeURIComponent(b.id); }));
+            var favBtn = btn(favoriteStates[b.id] ? '已收藏' : '收藏', favoriteStates[b.id] ? 'btn-outline-success' : 'btn-outline-primary', function () { toggleFavorite(b, favBtn); });
+            wrap.appendChild(favBtn);
             if (b.status === 1) {
                 wrap.appendChild(btn('分享', 'btn-outline-secondary', function () { openShare(b); }));
             } else {
@@ -139,8 +142,25 @@
     function reload() {
         return request('/api/build').then(function (data) {
             builds = data || [];
-            render();
+            return Promise.all(builds.map(function (b) {
+                return request('/api/build/' + encodeURIComponent(b.id) + '/favorite').then(function (s) {
+                    favoriteStates[b.id] = !!(s && s.favorited);
+                }).catch(function () { favoriteStates[b.id] = false; });
+            })).then(function () { render(); });
         }).catch(handleError);
+    }
+
+    function toggleFavorite(b, btnEl) {
+        var currently = !!favoriteStates[b.id];
+        var method = currently ? 'DELETE' : 'POST';
+        btnEl.disabled = true;
+        request('/api/build/' + encodeURIComponent(b.id) + '/favorite', { method: method })
+            .then(function (state) {
+                favoriteStates[b.id] = !!(state && state.favorited);
+                showAlert(currently ? '已取消收藏' : '已收藏该方案', 'success');
+                render();
+            })
+            .catch(function (err) { btnEl.disabled = false; handleError(err); });
     }
 
     /** 切换公开/草稿：先取详情，再整体提交完整明细（B03 要求明细 1~9 条）。 */

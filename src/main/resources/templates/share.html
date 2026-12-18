@@ -25,6 +25,9 @@
         <div class="text-end">
             <div class="text-muted small">方案总价</div>
             <div class="h2 mb-0 text-primary" th:text="${detail.totalPrice} + ' 元'">0 元</div>
+            <div class="mt-2">
+                <button type="button" class="btn btn-sm btn-outline-primary d-none" id="shareFavBtn">收藏</button>
+            </div>
         </div>
     </div>
 
@@ -67,6 +70,9 @@
     ZjGuide · 攒机指南 · 游客分享浏览
 </footer>
 
+<div id="shareBuildId" th:attr="data-id=${detail.id}" hidden></div>
+<div id="shareLoggedIn" th:attr="data-logged-in=${currentUser != null}" hidden></div>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/share-favorite.js}"></script>
 </body>
 </html>
