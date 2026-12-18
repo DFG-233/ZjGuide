@@ -42,6 +42,8 @@ public class WebConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/css/**", "/js/**", "/images/**", "/favicon.ico",
                         "/login", "/register",
-                        "/error");
+                        "/error",
+                        // B02 攒机实时试算：只读无副作用，攒机页游客可选件查看，需游客可用
+                        "/api/build/check");
     }
 }

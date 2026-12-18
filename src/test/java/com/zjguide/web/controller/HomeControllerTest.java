@@ -21,7 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 /**
- * 攒机页（B01）渲染：九个槽位、显示器「不需要」、弹层依赖脚本。
+ * 攒机页渲染：九槽位与显示器「不需要」（B01）、实时总价与兼容面板（B02）。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -44,7 +44,12 @@ class HomeControllerTest {
                 .andExpect(content().string(containsString("/js/build.js")))
                 .andExpect(content().string(containsString("data-slot=\"CPU\"")))
                 .andExpect(content().string(containsString("data-pick-for=\"CPU\"")))
-                .andExpect(content().string(containsString("data-notneeded-for=\"MONITOR\"")));
+                .andExpect(content().string(containsString("data-notneeded-for=\"MONITOR\"")))
+                .andExpect(content().string(containsString("实时总价")))
+                .andExpect(content().string(containsString("id=\"totalSource\"")))
+                .andExpect(content().string(containsString("id=\"compatPanel\"")))
+                .andExpect(content().string(containsString("id=\"compatBlock\"")))
+                .andExpect(content().string(containsString("id=\"compatWarn\"")));
     }
 
     @Test

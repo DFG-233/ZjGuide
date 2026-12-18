@@ -18,12 +18,19 @@
             <p class="text-muted mb-0">九个槽位逐项选件，可调数量，显示器可标记不需要。价格取有效最低价，与硬件库同源。</p>
         </div>
         <div class="text-end">
-            <div class="text-muted small">预估合计</div>
+            <div class="text-muted small">实时总价</div>
             <div class="fs-4 fw-bold" id="grandTotal">¥0.00</div>
+            <div class="text-muted small" id="totalSource">选取件后自动计算</div>
         </div>
     </div>
 
     <div class="alert alert-info d-none mt-3" id="buildNotice" role="alert"></div>
+
+    <!-- 兼容校验结果（B02）：block 红、warn 黄 -->
+    <div id="compatPanel" class="d-none mt-3">
+        <div id="compatBlock" class="alert alert-danger d-none" role="alert"></div>
+        <div id="compatWarn" class="alert alert-warning d-none" role="alert"></div>
+    </div>
 
     <!-- 九槽位 -->
     <div class="row g-3 mt-3" id="slotGrid">
