@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.zjguide.common.BusinessException;
 import com.zjguide.common.ErrorCode;
 import com.zjguide.domain.entity.Hardware;
+import com.zjguide.domain.entity.HardwareAlias;
+import com.zjguide.domain.mapper.HardwareAliasMapper;
 import com.zjguide.domain.mapper.HardwareMapper;
 import com.zjguide.engine.PricingService;
 import com.zjguide.service.hardware.dto.CategorySummary;
@@ -20,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -44,10 +47,14 @@ public class HardwareQueryService {
     private static final List<String> PLATFORM_ORDER = List.of("JD", "TAOBAO", "PDD");
 
     private final HardwareMapper hardwareMapper;
+    private final HardwareAliasMapper aliasMapper;
     private final PricingService pricingService;
 
-    public HardwareQueryService(HardwareMapper hardwareMapper, PricingService pricingService) {
+    public HardwareQueryService(HardwareMapper hardwareMapper,
+                                HardwareAliasMapper aliasMapper,
+                                PricingService pricingService) {
         this.hardwareMapper = hardwareMapper;
+        this.aliasMapper = aliasMapper;
         this.pricingService = pricingService;
     }
 
@@ -79,6 +86,7 @@ public class HardwareQueryService {
      * @param brands   品牌多选；为空表示不限
      * @param minPrice 有效价下限，含边界；为空表示不限
      * @param maxPrice 有效价上限，含边界；为空表示不限
+     * @param keyword  关键字，归一化后命中型号 / 品牌 / 别名；为空表示不限
      * @param sort     price_asc / price_desc / perf_asc / perf_desc；为空按 ID 升序
      * @param page     页码，从 1 开始；为空或非正按 1
      * @param size     每页条数；为空或非正按 12，超过 50 按 50
@@ -86,7 +94,7 @@ public class HardwareQueryService {
      */
     @Transactional(readOnly = true)
     public HardwarePageResult list(String category, List<String> brands,
-                                   BigDecimal minPrice, BigDecimal maxPrice,
+                                   BigDecimal minPrice, BigDecimal maxPrice, String keyword,
                                    String sort, Integer page, Integer size) {
         String categoryCode = normalizeCategory(category);
         List<String> brandNames = normalizeBrands(brands);
@@ -96,7 +104,7 @@ public class HardwareQueryService {
         int pageNo = page == null || page < 1 ? 1 : page;
         int pageSize = size == null || size < 1 ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
 
-        List<Hardware> candidates = selectCandidates(categoryCode, brandNames);
+        List<Hardware> candidates = filterByKeyword(selectCandidates(categoryCode, brandNames), keyword);
         List<HardwareListItem> items = buildItems(candidates).stream()
                 .filter(item -> withinPriceRange(item.price(), minPrice, maxPrice))
                 .sorted(comparatorOf(sortKey))
@@ -124,6 +132,33 @@ public class HardwareQueryService {
             query.in(Hardware::getBrand, brandNames);
         }
         return hardwareMapper.selectList(query);
+    }
+
+    /**
+     * 关键字过滤（H03，FR-HW-02）：归一化后对型号、品牌做包含匹配，别名命中即保留所属型号。
+     *
+     * <p>别名按候选 ID 一次取回再内存过滤：在售规模约 102 型号 / 300 别名，
+     * 且归一化后的值不是数据库列，无法直接走索引。</p>
+     */
+    private List<Hardware> filterByKeyword(List<Hardware> candidates, String keyword) {
+        String keywordNorm = HardwareSearchNormalizer.normalize(keyword);
+        if (keywordNorm.isEmpty() || candidates.isEmpty()) {
+            return candidates;
+        }
+        List<Long> candidateIds = candidates.stream().map(Hardware::getId).toList();
+        Set<Long> aliasMatchedIds = aliasMapper.selectList(new LambdaQueryWrapper<HardwareAlias>()
+                        .in(HardwareAlias::getHardwareId, candidateIds))
+                .stream()
+                .filter(alias -> alias.getAliasNorm() != null
+                        && alias.getAliasNorm().contains(keywordNorm))
+                .map(HardwareAlias::getHardwareId)
+                .collect(Collectors.toSet());
+
+        return candidates.stream()
+                .filter(hardware -> aliasMatchedIds.contains(hardware.getId())
+                        || HardwareSearchNormalizer.normalize(hardware.getModel()).contains(keywordNorm)
+                        || HardwareSearchNormalizer.normalize(hardware.getBrand()).contains(keywordNorm))
+                .toList();
     }
 
     /**

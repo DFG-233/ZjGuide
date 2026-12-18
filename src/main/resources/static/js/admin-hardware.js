@@ -45,6 +45,10 @@
     var editParams = document.getElementById('editParams');
     var editCompatTags = document.getElementById('editCompatTags');
     var compatHint = document.getElementById('compatHint');
+    var aliasSection = document.getElementById('aliasSection');
+    var aliasList = document.getElementById('aliasList');
+    var aliasInput = document.getElementById('aliasInput');
+    var aliasAddBtn = document.getElementById('aliasAddBtn');
 
     function showAlert(message, type) {
         if (!message) {
@@ -222,6 +226,9 @@
         editStatus.value = '1';
         editParams.value = '';
         editCompatTags.value = '';
+        aliasSection.classList.add('d-none');
+        aliasList.textContent = '';
+        aliasInput.value = '';
         updateCompatHint();
         editModal.show();
     }
@@ -237,8 +244,76 @@
         editStatus.value = String(row.status);
         editParams.value = row.params || '';
         editCompatTags.value = row.compatTags || '';
+        aliasSection.classList.remove('d-none');
+        aliasInput.value = '';
+        loadAliases(row.id);
         updateCompatHint();
         editModal.show();
+    }
+
+    function loadAliases(id) {
+        request('/admin/api/hardware/' + encodeURIComponent(id) + '/aliases').then(function (rows) {
+            renderAliases(rows || []);
+        }).catch(handleError);
+    }
+
+    function renderAliases(list) {
+        aliasList.textContent = '';
+        if (!list.length) {
+            var empty = document.createElement('span');
+            empty.className = 'text-muted small';
+            empty.textContent = '暂无别名';
+            aliasList.appendChild(empty);
+            return;
+        }
+        list.forEach(function (item) {
+            var chip = document.createElement('span');
+            chip.className = 'badge text-bg-light border d-inline-flex align-items-center gap-2 py-2';
+            var text = document.createElement('span');
+            text.textContent = item.alias;
+            chip.appendChild(text);
+
+            var remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'btn-close';
+            remove.style.fontSize = '0.6rem';
+            remove.setAttribute('aria-label', '删除别名');
+            remove.addEventListener('click', function () {
+                deleteAlias(item);
+            });
+            chip.appendChild(remove);
+            aliasList.appendChild(chip);
+        });
+    }
+
+    function addAlias() {
+        var id = editId.value;
+        var value = aliasInput.value.trim();
+        if (!id) {
+            showAlert('请先保存型号再添加别名', 'warning');
+            return;
+        }
+        if (!value) {
+            showAlert('请输入别名', 'warning');
+            return;
+        }
+        request('/admin/api/hardware/' + encodeURIComponent(id) + '/aliases', {
+            method: 'POST',
+            body: JSON.stringify({ alias: value })
+        }).then(function (data) {
+            aliasInput.value = '';
+            showAlert('已添加别名「' + data.alias + '」', 'success');
+            loadAliases(id);
+        }).catch(handleError);
+    }
+
+    function deleteAlias(item) {
+        var id = editId.value;
+        request('/admin/api/hardware/' + encodeURIComponent(id) + '/aliases/'
+            + encodeURIComponent(item.id), { method: 'DELETE' }).then(function () {
+            showAlert('已删除别名「' + item.alias + '」', 'success');
+            loadAliases(id);
+        }).catch(handleError);
     }
 
     function isJsonObject(raw) {
@@ -323,6 +398,13 @@
     });
 
     createBtn.addEventListener('click', openCreate);
+    aliasAddBtn.addEventListener('click', addAlias);
+    aliasInput.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            addAlias();
+        }
+    });
     editCategory.addEventListener('change', updateCompatHint);
     editForm.addEventListener('submit', function (event) {
         event.preventDefault();

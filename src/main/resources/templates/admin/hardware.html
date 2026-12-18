@@ -152,6 +152,16 @@
                                       placeholder='{"socket":"AM5","tdp":120}' required></textarea>
                             <div class="form-text" id="compatHint"></div>
                         </div>
+                        <div class="col-12 d-none" id="aliasSection">
+                            <label class="form-label">别名（1–3 个，供搜索命中）</label>
+                            <div class="d-flex flex-wrap gap-2 mb-2" id="aliasList"></div>
+                            <div class="input-group">
+                                <input type="text" class="form-control" id="aliasInput" maxlength="120"
+                                       placeholder="如 5060战斧">
+                                <button class="btn btn-outline-primary" type="button" id="aliasAddBtn">添加别名</button>
+                            </div>
+                            <div class="form-text">归一化后全局唯一：去空格、统一小写、去连字符。</div>
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">

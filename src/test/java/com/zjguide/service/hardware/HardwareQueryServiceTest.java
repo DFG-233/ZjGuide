@@ -59,7 +59,7 @@ class HardwareQueryServiceTest {
 
     @Test
     void defaultPagingShouldBeTwelvePerPage() {
-        HardwarePageResult result = hardwareQueryService.list(null, null, null, null, null, null, null);
+        HardwarePageResult result = hardwareQueryService.list(null, null, null, null, null, null, null, null);
 
         assertEquals(1, result.page());
         assertEquals(HardwareQueryService.DEFAULT_PAGE_SIZE, result.size());
@@ -70,18 +70,18 @@ class HardwareQueryServiceTest {
 
     @Test
     void pageSizeShouldBeCappedAtFiftyAndFallBackToTwelve() {
-        HardwarePageResult capped = hardwareQueryService.list(null, null, null, null, null, 1, 99);
+        HardwarePageResult capped = hardwareQueryService.list(null, null, null, null, null, null, 1, 99);
         assertEquals(HardwareQueryService.MAX_PAGE_SIZE, capped.size());
         assertEquals(SEED_ON_SALE_TOTAL, capped.items().size());
 
-        HardwarePageResult fallback = hardwareQueryService.list(null, null, null, null, null, 1, 0);
+        HardwarePageResult fallback = hardwareQueryService.list(null, null, null, null, null, null, 1, 0);
         assertEquals(HardwareQueryService.DEFAULT_PAGE_SIZE, fallback.size());
         assertEquals(12, fallback.items().size());
     }
 
     @Test
     void pageBeyondLastShouldReturnEmptyItemsButKeepTotal() {
-        HardwarePageResult result = hardwareQueryService.list(null, null, null, null, null, 100, 12);
+        HardwarePageResult result = hardwareQueryService.list(null, null, null, null, null, null, 100, 12);
 
         assertTrue(result.items().isEmpty());
         assertEquals(SEED_ON_SALE_TOTAL, result.total());
@@ -90,7 +90,7 @@ class HardwareQueryServiceTest {
 
     @Test
     void thirdPageShouldReturnRemainingItems() {
-        HardwarePageResult result = hardwareQueryService.list(null, null, null, null, null, 3, 12);
+        HardwarePageResult result = hardwareQueryService.list(null, null, null, null, null, null, 3, 12);
 
         assertEquals(4, result.items().size());
         assertEquals(3, result.page());
@@ -98,7 +98,7 @@ class HardwareQueryServiceTest {
 
     @Test
     void shouldFilterByCategoryIgnoringCase() {
-        HardwarePageResult result = hardwareQueryService.list("cpu", null, null, null, null, 1, 50);
+        HardwarePageResult result = hardwareQueryService.list("cpu", null, null, null, null, null, 1, 50);
 
         assertEquals(4, result.total());
         assertTrue(result.items().stream().allMatch(item -> "CPU".equals(item.category())));
@@ -110,12 +110,12 @@ class HardwareQueryServiceTest {
 
     @Test
     void shouldFilterByBrands() {
-        HardwarePageResult amd = hardwareQueryService.list("CPU", List.of("AMD"), null, null, null, 1, 50);
+        HardwarePageResult amd = hardwareQueryService.list("CPU", List.of("AMD"), null, null, null, null, 1, 50);
 
         assertEquals(3, amd.total());
         assertTrue(amd.items().stream().allMatch(item -> "AMD".equals(item.brand())));
 
-        HardwarePageResult blank = hardwareQueryService.list("CPU", List.of(" "), null, null, null, 1, 50);
+        HardwarePageResult blank = hardwareQueryService.list("CPU", List.of(" "), null, null, null, null, 1, 50);
         assertEquals(4, blank.total(), "空白品牌视为不限");
     }
 
@@ -123,23 +123,23 @@ class HardwareQueryServiceTest {
     void shouldFilterByPriceRangeInclusive() {
         // RAM 样本参考价：9=1899、10=999、11=419（报价已过期，全部按参考价）
         HardwarePageResult overFiveHundred = hardwareQueryService.list(
-                "RAM", null, new BigDecimal("500"), null, null, 1, 50);
+                "RAM", null, new BigDecimal("500"), null, null, null, 1, 50);
         assertEquals(2, overFiveHundred.total());
         assertTrue(overFiveHundred.items().stream().noneMatch(item -> item.id() == 11L));
 
         HardwarePageResult underFiveHundred = hardwareQueryService.list(
-                "RAM", null, null, new BigDecimal("500"), null, 1, 50);
+                "RAM", null, null, new BigDecimal("500"), null, null, 1, 50);
         assertEquals(1, underFiveHundred.total());
         assertEquals(11L, underFiveHundred.items().get(0).id());
 
         HardwarePageResult boundary = hardwareQueryService.list(
-                "RAM", null, new BigDecimal("419"), new BigDecimal("419"), null, 1, 50);
+                "RAM", null, new BigDecimal("419"), new BigDecimal("419"), null, null, 1, 50);
         assertEquals(1, boundary.total(), "区间含边界");
     }
 
     @Test
     void shouldSortByPriceAscendingWithUnavailableLast() {
-        HardwarePageResult result = hardwareQueryService.list("GPU", null, null, null, "price_asc", 1, 50);
+        HardwarePageResult result = hardwareQueryService.list("GPU", null, null, null, null, "price_asc", 1, 50);
 
         assertEquals(3, result.total());
         assertEquals(0, new BigDecimal("2949.00").compareTo(result.items().get(0).price()));
@@ -149,7 +149,7 @@ class HardwareQueryServiceTest {
 
     @Test
     void shouldSortByPriceDescendingWithUnavailableLast() {
-        HardwarePageResult result = hardwareQueryService.list("GPU", null, null, null, "price_desc", 1, 50);
+        HardwarePageResult result = hardwareQueryService.list("GPU", null, null, null, null, "price_desc", 1, 50);
 
         assertEquals(0, new BigDecimal("4399.00").compareTo(result.items().get(0).price()));
         assertNull(result.items().get(2).price(), "价格降序时无价件同样沉底");
@@ -162,7 +162,7 @@ class HardwareQueryServiceTest {
         record(jd, "JD", "5000.00");
         record(taobao, "TAOBAO", "5000.00");
 
-        HardwarePageResult result = hardwareQueryService.list("GPU", null, null, null, "price_asc", 1, 50);
+        HardwarePageResult result = hardwareQueryService.list("GPU", null, null, null, null, "price_asc", 1, 50);
 
         List<Long> ids = result.items().stream().map(HardwareListItem::id).toList();
         assertEquals(List.of(12L, 13L, jd, taobao, 14L), ids, "同价按 JD > TAOBAO > PDD，再按 ID");
@@ -170,10 +170,10 @@ class HardwareQueryServiceTest {
 
     @Test
     void shouldSortByPerfScore() {
-        HardwarePageResult desc = hardwareQueryService.list("GPU", null, null, null, "perf_desc", 1, 50);
+        HardwarePageResult desc = hardwareQueryService.list("GPU", null, null, null, null, "perf_desc", 1, 50);
         assertEquals(List.of(13L, 12L, 14L), desc.items().stream().map(HardwareListItem::id).toList());
 
-        HardwarePageResult asc = hardwareQueryService.list("GPU", null, null, null, "perf_asc", 1, 50);
+        HardwarePageResult asc = hardwareQueryService.list("GPU", null, null, null, null, "perf_asc", 1, 50);
         assertEquals(List.of(14L, 12L, 13L), asc.items().stream().map(HardwareListItem::id).toList());
     }
 
@@ -181,10 +181,10 @@ class HardwareQueryServiceTest {
     void shouldPutNullPerfScoreLast() {
         Long noScore = newHardware("GPU", "PerfBrand", "Perf-NULL", null, null, 1);
 
-        HardwarePageResult desc = hardwareQueryService.list("GPU", null, null, null, "perf_desc", 1, 50);
+        HardwarePageResult desc = hardwareQueryService.list("GPU", null, null, null, null, "perf_desc", 1, 50);
         assertEquals(noScore, desc.items().get(desc.items().size() - 1).id());
 
-        HardwarePageResult asc = hardwareQueryService.list("GPU", null, null, null, "perf_asc", 1, 50);
+        HardwarePageResult asc = hardwareQueryService.list("GPU", null, null, null, null, "perf_asc", 1, 50);
         assertEquals(noScore, asc.items().get(asc.items().size() - 1).id());
     }
 
@@ -194,7 +194,7 @@ class HardwareQueryServiceTest {
         Long id = newHardware("MONITOR", "NewBrand", "New-Monitor", 50, null, 1);
 
         assertEquals(before + 1, countOf("MONITOR"), "首页该类数量 +1");
-        HardwarePageResult result = hardwareQueryService.list("MONITOR", null, null, null, null, 1, 50);
+        HardwarePageResult result = hardwareQueryService.list("MONITOR", null, null, null, null, null, 1, 50);
         assertTrue(result.items().stream().anyMatch(item -> id.equals(item.id())), "新增型号立即可见");
         assertEquals(before + 1, result.total());
     }
@@ -202,11 +202,11 @@ class HardwareQueryServiceTest {
     @Test
     void appendedQuoteShouldChangePriceImmediately() {
         Long id = newHardware("CPU", "QuoteBrand", "Quote-CPU", 50, null, 1);
-        assertNull(itemOf(hardwareQueryService.list("CPU", null, null, null, null, 1, 50), id).price());
+        assertNull(itemOf(hardwareQueryService.list("CPU", null, null, null, null, null, 1, 50), id).price());
 
         record(id, "JD", "800.00");
 
-        HardwareListItem item = itemOf(hardwareQueryService.list("CPU", null, null, null, null, 1, 50), id);
+        HardwareListItem item = itemOf(hardwareQueryService.list("CPU", null, null, null, null, null, 1, 50), id);
         assertEquals(0, new BigDecimal("800.00").compareTo(item.price()), "追加报价后价格立即变化");
         assertEquals("JD", item.platform());
         assertEquals(PriceStatus.FRESH, item.priceStatus());
@@ -214,18 +214,18 @@ class HardwareQueryServiceTest {
 
     @Test
     void brandOptionsShouldIgnoreCurrentBrandFilter() {
-        HardwarePageResult result = hardwareQueryService.list("CPU", List.of("AMD"), null, null, null, 1, 50);
+        HardwarePageResult result = hardwareQueryService.list("CPU", List.of("AMD"), null, null, null, null, 1, 50);
 
         assertEquals(List.of("AMD", "Intel"), result.brandOptions(), "品牌选项不受已选品牌影响");
     }
 
     @Test
     void shouldRejectInvalidQuery() {
-        assertBadRequest(() -> hardwareQueryService.list("FOO", null, null, null, null, 1, 12));
-        assertBadRequest(() -> hardwareQueryService.list(null, null, new BigDecimal("-1"), null, null, 1, 12));
+        assertBadRequest(() -> hardwareQueryService.list("FOO", null, null, null, null, null, 1, 12));
+        assertBadRequest(() -> hardwareQueryService.list(null, null, new BigDecimal("-1"), null, null, null, 1, 12));
         assertBadRequest(() -> hardwareQueryService.list(null, null,
-                new BigDecimal("100"), new BigDecimal("50"), null, 1, 12));
-        assertBadRequest(() -> hardwareQueryService.list(null, null, null, null, "foo", 1, 12));
+                new BigDecimal("100"), new BigDecimal("50"), null, null, 1, 12));
+        assertBadRequest(() -> hardwareQueryService.list(null, null, null, null, null, "foo", 1, 12));
     }
 
     private int countOf(String category) {

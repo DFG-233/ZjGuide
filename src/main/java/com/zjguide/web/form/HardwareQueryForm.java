@@ -17,6 +17,8 @@ public class HardwareQueryForm {
     private List<String> brands;
     private BigDecimal minPrice;
     private BigDecimal maxPrice;
+    /** 关键字，命中型号 / 品牌 / 别名；为空表示不限。 */
+    private String keyword;
     /** price_asc / price_desc / perf_asc / perf_desc；为空按 ID 升序。 */
     private String sort;
     private Integer page;
@@ -52,6 +54,14 @@ public class HardwareQueryForm {
 
     public void setMaxPrice(BigDecimal maxPrice) {
         this.maxPrice = maxPrice;
+    }
+
+    public String getKeyword() {
+        return keyword;
+    }
+
+    public void setKeyword(String keyword) {
+        this.keyword = keyword;
     }
 
     public String getSort() {

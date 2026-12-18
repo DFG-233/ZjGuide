@@ -8,21 +8,46 @@
     <link rel="stylesheet" th:href="@{/css/app.css}">
 </head>
 <body>
-<!-- 公共导航栏 -->
 <div th:replace="~{fragments/nav :: navbar}"></div>
 
 <main class="container py-4">
-    <h1 class="h3">性能天梯图</h1>
-    <p class="text-muted">按类目展示性能分排序，并声明仅类目内可比。</p>
-    <div class="alert alert-secondary">
-        此页面为骨架占位，等待实现。负责范围：乙包：硬件与数据。
+    <div class="d-flex align-items-baseline justify-content-between mb-2">
+        <h1 class="h3 mb-0">性能天梯图</h1>
+        <span class="text-muted small" id="summary">加载中…</span>
+    </div>
+
+    <div class="alert alert-warning small" role="alert">
+        性能分仅在同一类目内可比，禁止跨类目横向比较；第一至第四档只表示该类目内的相对位置。
+    </div>
+
+    <ul class="nav nav-pills flex-wrap gap-2 mb-3" id="categoryTabs"></ul>
+
+    <div class="row g-4">
+        <div class="col-lg-8">
+            <div class="vstack gap-2" id="rows"></div>
+            <div id="empty" class="alert alert-secondary d-none">该类目暂无可展示的在售型号。</div>
+            <div id="error" class="alert alert-danger d-none"></div>
+        </div>
+
+        <aside class="col-lg-4">
+            <div class="card position-sticky" style="top: 1rem;">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>型号速览</span>
+                    <span class="text-muted small" id="sideTier"></span>
+                </div>
+                <div class="card-body" id="sidePanel">
+                    <p class="text-muted small mb-0">把鼠标移到左侧条形，或点击查看关键参数与当前最低价。</p>
+                </div>
+            </div>
+        </aside>
     </div>
 </main>
 
 <footer class="container py-4 text-muted small border-top">
-    ZjGuide · 攒机指南 · 项目骨架 · 当前模块：天梯图
+    ZjGuide · 攒机指南 · 当前模块：性能天梯图
 </footer>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script th:src="@{/js/ladder.js}"></script>
 </body>
 </html>
