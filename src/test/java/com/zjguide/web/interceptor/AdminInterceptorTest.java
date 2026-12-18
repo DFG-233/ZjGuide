@@ -96,12 +96,28 @@ class AdminInterceptorTest {
                 .andExpect(content().string(containsString("\"code\":403")));
     }
 
-    /** 管理员访问 /admin：由 AdminPageController 重定向到 AI 配置页（A06）。 */
+    /** 管理员访问 /admin：由 AdminPageController 重定向到仪表盘（X01）。 */
     @Test
     void adminShouldPassInterceptor() throws Exception {
         mockMvc.perform(get("/admin").session(adminSession))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/admin/ai-config"));
+                .andExpect(redirectedUrl("/admin/dashboard"));
+    }
+
+    /** 管理员访问仪表盘页：返回 X01 页面视图。 */
+    @Test
+    void adminCanOpenDashboardPage() throws Exception {
+        mockMvc.perform(get("/admin/dashboard").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/dashboard"))
+                .andExpect(content().string(containsString("仪表盘")));
+    }
+
+    /** 普通用户访问仪表盘页：403。 */
+    @Test
+    void normalUserCannotOpenDashboardPage() throws Exception {
+        mockMvc.perform(get("/admin/dashboard").session(userSession))
+                .andExpect(status().isForbidden());
     }
 
     /** 管理员访问兼容规则页：返回 C04 页面视图。 */

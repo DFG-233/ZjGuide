@@ -39,3 +39,6 @@ zjguide:
     # API Key 加密密钥，从环境变量读取，不要写死在这里。
     # 未配置时应用仍可启动，但无法加解密 Key（AI 将始终走规则解析）。
     key-secret: ${AI_KEY_SECRET:}
+  # 仪表盘（X01）：token 估算成本单价（元 / 百万 token），仅用于展示估算值。
+  dashboard:
+    token-price-per-million: ${TOKEN_PRICE_PER_MILLION:2.0}

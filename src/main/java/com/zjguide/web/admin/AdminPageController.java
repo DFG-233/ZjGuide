@@ -14,7 +14,14 @@ public class AdminPageController {
 
     @GetMapping("/admin")
     public String adminHome() {
-        return "redirect:/admin/ai-config";
+        return "redirect:/admin/dashboard";
+    }
+
+    /** 仪表盘（X01 / FR-AD-02）：后台首页。 */
+    @GetMapping("/admin/dashboard")
+    public String dashboardPage(Model model) {
+        model.addAttribute("pageTitle", "仪表盘");
+        return "admin/dashboard";
     }
 
     @GetMapping("/admin/ai-config")
