@@ -91,6 +91,61 @@ public class UserService {
                 Wrappers.<AppUser>lambdaQuery().eq(AppUser::getUsername, username)));
     }
 
+    /** 按 id 查询用户。 */
+    public Optional<AppUser> findById(Long id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(userMapper.selectById(id));
+    }
+
+    /** 修改昵称（U06）：trim 后 1–50 字符。 */
+    @Transactional
+    public void updateNickname(Long userId, String nickname) {
+        String value = nickname == null ? null : nickname.trim();
+        if (!StringUtils.hasText(value)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "请输入昵称");
+        }
+        if (value.length() > 50) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "昵称最多 50 个字符");
+        }
+        AppUser user = requireById(userId);
+        user.setNickname(value);
+        userMapper.updateById(user);
+        log.info("用户昵称已更新：userId={}", userId);
+    }
+
+    /** 修改密码（U06）：必须先校验原密码，新密码不得与原密码相同。 */
+    @Transactional
+    public void changePassword(Long userId, String oldPassword, String newPassword) {
+        AppUser user = requireById(userId);
+        if (!StringUtils.hasText(oldPassword)
+                || !passwordEncoder.matches(oldPassword, user.getPasswordHash())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "原密码不正确");
+        }
+        if (!StringUtils.hasText(newPassword) || newPassword.length() < 6 || newPassword.length() > 64) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "新密码需 6–64 位");
+        }
+        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "新密码不能与原密码相同");
+        }
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        userMapper.updateById(user);
+        // 只记录用户 id，绝不记录密码
+        log.info("用户密码已更新：userId={}", userId);
+    }
+
+    private AppUser requireById(Long userId) {
+        if (userId == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "用户不存在");
+        }
+        AppUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "用户不存在");
+        }
+        return user;
+    }
+
     /** 判断用户名是否已被占用。 */
     public boolean isUsernameTaken(String username) {
         Long count = userMapper.selectCount(
