@@ -24,16 +24,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * H02 列表筛选分页。真实连库（H2 + Flyway），事务回滚，不污染 V3 样本。
+ * H02 列表筛选分页。真实连库（H2 + Flyway），事务回滚，不污染种子数据。
  *
- * <p>样本口径（V3，2026-12-09 采集）：28 条全部在售；报价已过期，
- * 有 ref_price 的型号降级为参考价，其余为无价件。</p>
+ * <p>种子口径（V3 的 28 条 + V6 采集的 74 条）：102 条全部在售；
+ * 报价已过期或缺失的型号按 ref_price 降级，没有参考价的为无价件。</p>
  */
 @SpringBootTest
 @Transactional
 class HardwareQueryServiceTest {
 
-    private static final int SEED_ON_SALE_TOTAL = 28;
+    private static final int ON_SALE_TOTAL = 102;
 
     @Autowired
     private HardwareQueryService hardwareQueryService;
@@ -51,9 +51,9 @@ class HardwareQueryServiceTest {
         assertEquals(9, summaries.size(), "九个类目固定全量返回");
         assertEquals("CPU", summaries.get(0).category());
         assertEquals("处理器", summaries.get(0).label());
-        assertEquals(4, summaries.get(0).onSaleCount());
+        assertEquals(14, summaries.get(0).onSaleCount());
         assertEquals("MONITOR", summaries.get(8).category());
-        assertEquals(SEED_ON_SALE_TOTAL,
+        assertEquals(ON_SALE_TOTAL,
                 summaries.stream().mapToInt(CategorySummary::onSaleCount).sum());
     }
 
@@ -64,15 +64,15 @@ class HardwareQueryServiceTest {
         assertEquals(1, result.page());
         assertEquals(HardwareQueryService.DEFAULT_PAGE_SIZE, result.size());
         assertEquals(12, result.items().size());
-        assertEquals(SEED_ON_SALE_TOTAL, result.total());
-        assertEquals(3, result.totalPages());
+        assertEquals(ON_SALE_TOTAL, result.total());
+        assertEquals(9, result.totalPages());
     }
 
     @Test
     void pageSizeShouldBeCappedAtFiftyAndFallBackToTwelve() {
         HardwarePageResult capped = hardwareQueryService.list(null, null, null, null, null, null, 1, 99);
         assertEquals(HardwareQueryService.MAX_PAGE_SIZE, capped.size());
-        assertEquals(SEED_ON_SALE_TOTAL, capped.items().size());
+        assertEquals(50, capped.items().size());
 
         HardwarePageResult fallback = hardwareQueryService.list(null, null, null, null, null, null, 1, 0);
         assertEquals(HardwareQueryService.DEFAULT_PAGE_SIZE, fallback.size());
@@ -84,44 +84,43 @@ class HardwareQueryServiceTest {
         HardwarePageResult result = hardwareQueryService.list(null, null, null, null, null, null, 100, 12);
 
         assertTrue(result.items().isEmpty());
-        assertEquals(SEED_ON_SALE_TOTAL, result.total());
-        assertEquals(3, result.totalPages());
+        assertEquals(ON_SALE_TOTAL, result.total());
+        assertEquals(9, result.totalPages());
     }
 
     @Test
-    void thirdPageShouldReturnRemainingItems() {
-        HardwarePageResult result = hardwareQueryService.list(null, null, null, null, null, null, 3, 12);
+    void lastPageShouldReturnRemainingItems() {
+        HardwarePageResult result = hardwareQueryService.list(null, null, null, null, null, null, 9, 12);
 
-        assertEquals(4, result.items().size());
-        assertEquals(3, result.page());
+        assertEquals(6, result.items().size());
+        assertEquals(9, result.page());
     }
 
     @Test
     void shouldFilterByCategoryIgnoringCase() {
         HardwarePageResult result = hardwareQueryService.list("cpu", null, null, null, null, null, 1, 50);
 
-        assertEquals(4, result.total());
+        assertEquals(14, result.total());
         assertTrue(result.items().stream().allMatch(item -> "CPU".equals(item.category())));
-        assertTrue(result.items().stream().allMatch(item -> item.price() == null),
-                "CPU 样本没有报价也没有参考价，全部为无价件");
-        assertEquals(PriceStatus.UNAVAILABLE, result.items().get(0).priceStatus());
-        assertEquals("暂无报价", result.items().get(0).note());
+        HardwareListItem noPrice = itemOf(result, 1L);
+        assertEquals(PriceStatus.UNAVAILABLE, noPrice.priceStatus());
+        assertEquals("暂无报价", noPrice.note());
     }
 
     @Test
     void shouldFilterByBrands() {
         HardwarePageResult amd = hardwareQueryService.list("CPU", List.of("AMD"), null, null, null, null, 1, 50);
 
-        assertEquals(3, amd.total());
+        assertEquals(9, amd.total());
         assertTrue(amd.items().stream().allMatch(item -> "AMD".equals(item.brand())));
 
         HardwarePageResult blank = hardwareQueryService.list("CPU", List.of(" "), null, null, null, null, 1, 50);
-        assertEquals(4, blank.total(), "空白品牌视为不限");
+        assertEquals(14, blank.total(), "空白品牌视为不限");
     }
 
     @Test
     void shouldFilterByPriceRangeInclusive() {
-        // RAM 样本参考价：9=1899、10=999、11=419（报价已过期，全部按参考价）
+        // RAM 仅 V3 样本有报价快照：9=1899、10=999、11=419；新入库型号无快照，价格过滤时不计入
         HardwarePageResult overFiveHundred = hardwareQueryService.list(
                 "RAM", null, new BigDecimal("500"), null, null, null, 1, 50);
         assertEquals(2, overFiveHundred.total());
@@ -141,10 +140,11 @@ class HardwareQueryServiceTest {
     void shouldSortByPriceAscendingWithUnavailableLast() {
         HardwarePageResult result = hardwareQueryService.list("GPU", null, null, null, null, "price_asc", 1, 50);
 
-        assertEquals(3, result.total());
+        assertEquals(16, result.total());
         assertEquals(0, new BigDecimal("2949.00").compareTo(result.items().get(0).price()));
-        assertNull(result.items().get(2).price(), "无价件排在最后，不插在中间");
-        assertEquals(14L, result.items().get(2).id());
+        assertEquals(12L, result.items().get(0).id());
+        assertNull(result.items().get(result.items().size() - 1).price(), "无价件排在最后，不插在中间");
+        assertEquals(70L, result.items().get(result.items().size() - 1).id());
     }
 
     @Test
@@ -152,29 +152,41 @@ class HardwareQueryServiceTest {
         HardwarePageResult result = hardwareQueryService.list("GPU", null, null, null, null, "price_desc", 1, 50);
 
         assertEquals(0, new BigDecimal("4399.00").compareTo(result.items().get(0).price()));
-        assertNull(result.items().get(2).price(), "价格降序时无价件同样沉底");
+        assertNull(result.items().get(result.items().size() - 1).price(), "价格降序时无价件同样沉底");
+        assertEquals(70L, result.items().get(result.items().size() - 1).id());
     }
 
     @Test
     void shouldBreakPriceTieByPlatformPriority() {
         Long jd = newHardware("GPU", "TieBrand", "Tie-JD", 50, null, 1);
         Long taobao = newHardware("GPU", "TieBrand", "Tie-TAOBAO", 50, null, 1);
-        record(jd, "JD", "5000.00");
-        record(taobao, "TAOBAO", "5000.00");
+        record(jd, "JD", "99999.00");
+        record(taobao, "TAOBAO", "99999.00");
 
         HardwarePageResult result = hardwareQueryService.list("GPU", null, null, null, null, "price_asc", 1, 50);
 
         List<Long> ids = result.items().stream().map(HardwareListItem::id).toList();
-        assertEquals(List.of(12L, 13L, jd, taobao, 14L), ids, "同价按 JD > TAOBAO > PDD，再按 ID");
+        assertEquals(List.of(12L, 13L, jd, taobao), ids.subList(0, 4),
+                "同价按 JD > TAOBAO > PDD，无价件最后");
     }
 
     @Test
     void shouldSortByPerfScore() {
         HardwarePageResult desc = hardwareQueryService.list("GPU", null, null, null, null, "perf_desc", 1, 50);
-        assertEquals(List.of(13L, 12L, 14L), desc.items().stream().map(HardwareListItem::id).toList());
+        List<Integer> descScores = desc.items().stream().map(HardwareListItem::perfScore).toList();
+        for (int i = 1; i < descScores.size(); i++) {
+            assertTrue(descScores.get(i - 1) >= descScores.get(i), "性能分应按降序排列");
+        }
+        assertEquals(63L, desc.items().get(0).id());
+        assertEquals(14L, desc.items().get(desc.items().size() - 1).id());
 
         HardwarePageResult asc = hardwareQueryService.list("GPU", null, null, null, null, "perf_asc", 1, 50);
-        assertEquals(List.of(14L, 12L, 13L), asc.items().stream().map(HardwareListItem::id).toList());
+        List<Integer> ascScores = asc.items().stream().map(HardwareListItem::perfScore).toList();
+        for (int i = 1; i < ascScores.size(); i++) {
+            assertTrue(ascScores.get(i - 1) <= ascScores.get(i), "性能分应按升序排列");
+        }
+        assertEquals(14L, asc.items().get(0).id());
+        assertEquals(63L, asc.items().get(asc.items().size() - 1).id());
     }
 
     @Test

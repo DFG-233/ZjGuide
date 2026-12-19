@@ -39,12 +39,13 @@ class LadderApiTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.category").value("CPU"))
                 .andExpect(jsonPath("$.data.categoryLabel").value("处理器"))
-                .andExpect(jsonPath("$.data.rows.length()").value(4))
-                // 性能分 82 / 68 / 62 / 55
-                .andExpect(jsonPath("$.data.rows[0].id").value(1))
-                .andExpect(jsonPath("$.data.rows[1].id").value(3))
-                .andExpect(jsonPath("$.data.rows[2].id").value(2))
-                .andExpect(jsonPath("$.data.rows[3].id").value(4));
+                .andExpect(jsonPath("$.data.rows.length()").value(14))
+                // 性能分 97 / 93 / 90 / 87 为新入库的高端 CPU
+                .andExpect(jsonPath("$.data.rows[0].id").value(33))
+                .andExpect(jsonPath("$.data.rows[1].id").value(30))
+                .andExpect(jsonPath("$.data.rows[2].id").value(37))
+                .andExpect(jsonPath("$.data.rows[3].id").value(38))
+                .andExpect(jsonPath("$.data.rows[13].id").value(34));
     }
 
     @Test
@@ -52,14 +53,14 @@ class LadderApiTest {
         mockMvc.perform(get("/api/ladder").param("category", "CPU"))
                 .andExpect(jsonPath("$.data.rows[0].tier").value(1))
                 .andExpect(jsonPath("$.data.rows[0].tierLabel").value("第一档"))
-                .andExpect(jsonPath("$.data.rows[1].tier").value(2))
-                .andExpect(jsonPath("$.data.rows[3].tier").value(3));
+                .andExpect(jsonPath("$.data.rows[9].tier").value(2))
+                .andExpect(jsonPath("$.data.rows[12].tier").value(3));
 
-        // GPU：75 → 第二档、60 → 第二档、30 → 第四档
+        // GPU：最低分 30 → 第四档
         mockMvc.perform(get("/api/ladder").param("category", "GPU"))
-                .andExpect(jsonPath("$.data.rows[2].perfScore").value(30))
-                .andExpect(jsonPath("$.data.rows[2].tier").value(4))
-                .andExpect(jsonPath("$.data.rows[2].tierLabel").value("第四档"));
+                .andExpect(jsonPath("$.data.rows[15].perfScore").value(30))
+                .andExpect(jsonPath("$.data.rows[15].tier").value(4))
+                .andExpect(jsonPath("$.data.rows[15].tierLabel").value("第四档"));
     }
 
     @Test
@@ -67,24 +68,23 @@ class LadderApiTest {
         mockMvc.perform(get("/api/ladder").param("category", "CPU"))
                 .andExpect(jsonPath("$.data.rows[0].keyParams.length()").value(3))
                 .andExpect(jsonPath("$.data.rows[0].keyParams[0].label").value("核心数"))
-                .andExpect(jsonPath("$.data.rows[0].keyParams[0].value").value("8 核"))
+                .andExpect(jsonPath("$.data.rows[0].keyParams[0].value").value("16 核"))
                 .andExpect(jsonPath("$.data.rows[0].keyParams[1].label").value("线程数"))
-                .andExpect(jsonPath("$.data.rows[0].keyParams[2].value").value("4.0 GHz"));
+                .andExpect(jsonPath("$.data.rows[0].keyParams[2].value").value("4.3 GHz"));
     }
 
     @Test
     void priceShouldFollowPricingService() throws Exception {
-        // CPU 样本没有报价也没有参考价
+        // CPU 最高分 9950X 的京东快照已过期，降级参考价 4599
         mockMvc.perform(get("/api/ladder").param("category", "CPU"))
-                .andExpect(jsonPath("$.data.rows[0].price").value(nullValue()))
-                .andExpect(jsonPath("$.data.rows[0].platform").value(nullValue()))
-                .andExpect(jsonPath("$.data.rows[0].priceStatus").value("UNAVAILABLE"));
+                .andExpect(jsonPath("$.data.rows[0].price").value(4599.00))
+                .andExpect(jsonPath("$.data.rows[0].priceStatus").value("REFERENCE_PRICE"));
 
-        // GPU 12 京东快照已过期，降级参考价 2949
+        // GPU 无参考价的 RX 6400 仍为无价件
         mockMvc.perform(get("/api/ladder").param("category", "GPU"))
-                .andExpect(jsonPath("$.data.rows[1].id").value(12))
-                .andExpect(jsonPath("$.data.rows[1].price").value(2949.00))
-                .andExpect(jsonPath("$.data.rows[1].priceStatus").value("REFERENCE_PRICE"));
+                .andExpect(jsonPath("$.data.rows[15].id").value(14))
+                .andExpect(jsonPath("$.data.rows[15].price").value(nullValue()))
+                .andExpect(jsonPath("$.data.rows[15].priceStatus").value("UNAVAILABLE"));
     }
 
     @Test
@@ -106,14 +106,15 @@ class LadderApiTest {
 
         mockMvc.perform(get("/api/ladder").param("category", "CPU"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.rows.length()").value(3))
-                .andExpect(jsonPath("$.data.rows[0].id").value(3));
+                .andExpect(jsonPath("$.data.rows.length()").value(13))
+                .andExpect(jsonPath("$.data.rows[0].id").value(33));
     }
 
     @Test
     void allOffSaleShouldReturnEmptyRows() throws Exception {
-        for (Long id : List.of(12L, 13L, 14L)) {
-            Hardware hardware = hardwareMapper.selectById(id);
+        List<Hardware> gpus = hardwareMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Hardware>()
+                .eq(Hardware::getCategory, "GPU"));
+        for (Hardware hardware : gpus) {
             hardware.setStatus(0);
             hardwareMapper.updateById(hardware);
         }

@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import static org.hamcrest.Matchers.hasItems;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -29,21 +30,20 @@ class HardwareSearchApiTest {
 
     @Test
     void keywordShouldHitWholeSeries() throws Exception {
-        // 5060 命中战斧 RTX 5060 与魔刃 RTX 5060 Ti
+        // 5060 命中 V3 的战斧/魔刃，以及 V6 的 5060 Ti 16GB、DUAL 5060、万图师 5060 Ti
         mockMvc.perform(get("/api/hardware").param("keyword", "5060").param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(2))
-                .andExpect(jsonPath("$.data.items[0].id").value(12))
-                .andExpect(jsonPath("$.data.items[1].id").value(13));
+                .andExpect(jsonPath("$.data.total").value(5))
+                .andExpect(jsonPath("$.data.items[*].id").value(hasItems(12, 13, 58, 59, 69)));
     }
 
     @Test
     void keywordShouldHitAliasOnly() throws Exception {
-        // 「七彩虹」只出现在型号 12 的别名里，型号与品牌都不含
-        mockMvc.perform(get("/api/hardware").param("keyword", "七彩虹").param("size", "50"))
+        // 「七彩虹战斧5060Ti」只出现在型号 58 的别名里
+        mockMvc.perform(get("/api/hardware").param("keyword", "七彩虹战斧5060Ti").param("size", "50"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(1))
-                .andExpect(jsonPath("$.data.items[0].id").value(12));
+                .andExpect(jsonPath("$.data.items[0].id").value(58));
     }
 
     @Test
@@ -51,18 +51,17 @@ class HardwareSearchApiTest {
         // 连字符归一：RTX-5060 等价于 5060
         mockMvc.perform(get("/api/hardware").param("keyword", "RTX-5060").param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(2));
+                .andExpect(jsonPath("$.data.total").value(5));
 
         // 全角字母 + 全角空格：ＲＴＸ　５０６０ 等价于 5060
         mockMvc.perform(get("/api/hardware").param("keyword", "ＲＴＸ　５０６０").param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(2));
+                .andExpect(jsonPath("$.data.total").value(5));
 
         // 品牌忽略大小写
         mockMvc.perform(get("/api/hardware").param("keyword", "colorful").param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(1))
-                .andExpect(jsonPath("$.data.items[0].id").value(12));
+                .andExpect(jsonPath("$.data.total").value(5));
     }
 
     @Test
@@ -70,7 +69,7 @@ class HardwareSearchApiTest {
         mockMvc.perform(get("/api/hardware").param("keyword", "5060")
                         .param("category", "GPU").param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(2));
+                .andExpect(jsonPath("$.data.total").value(5));
 
         mockMvc.perform(get("/api/hardware").param("keyword", "5060")
                         .param("category", "CPU").param("size", "50"))
@@ -94,14 +93,14 @@ class HardwareSearchApiTest {
 
         mockMvc.perform(get("/api/hardware").param("keyword", "5060").param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(1))
-                .andExpect(jsonPath("$.data.items[0].id").value(13));
+                .andExpect(jsonPath("$.data.total").value(4))
+                .andExpect(jsonPath("$.data.items[?(@.id==12)]").isEmpty());
     }
 
     @Test
     void blankKeywordShouldReturnAllOnSale() throws Exception {
         mockMvc.perform(get("/api/hardware").param("keyword", "  ").param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(28));
+                .andExpect(jsonPath("$.data.total").value(102));
     }
 }

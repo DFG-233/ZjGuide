@@ -140,9 +140,9 @@ class HardwareAdminApiTest {
         mockMvc.perform(get("/admin/api/hardware").session(adminSession))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data.length()").value(28))
-                .andExpect(jsonPath("$.data[0].id").value(28))
-                .andExpect(jsonPath("$.data[0].categoryLabel").value("显示器"));
+                .andExpect(jsonPath("$.data.length()").value(102))
+                .andExpect(jsonPath("$.data[0].id").value(102))
+                .andExpect(jsonPath("$.data[0].categoryLabel").value("散热器"));
     }
 
     @Test
@@ -150,7 +150,7 @@ class HardwareAdminApiTest {
         mockMvc.perform(get("/admin/api/hardware").session(adminSession)
                         .param("category", "GPU"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(3));
+                .andExpect(jsonPath("$.data.length()").value(16));
 
         // 样本全部在售，下架过滤应为空
         mockMvc.perform(get("/admin/api/hardware").session(adminSession)
@@ -161,8 +161,8 @@ class HardwareAdminApiTest {
         mockMvc.perform(get("/admin/api/hardware").session(adminSession)
                         .param("keyword", "Colorful"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(1))
-                .andExpect(jsonPath("$.data[0].id").value(12));
+                .andExpect(jsonPath("$.data.length()").value(5))
+                .andExpect(jsonPath("$.data[0].id").value(66));
     }
 
     @Test
@@ -177,7 +177,7 @@ class HardwareAdminApiTest {
 
         mockMvc.perform(get("/api/hardware").param("category", "CPU").param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(5));
+                .andExpect(jsonPath("$.data.total").value(15));
     }
 
     @Test
@@ -186,7 +186,7 @@ class HardwareAdminApiTest {
 
         mockMvc.perform(get("/api/hardware").param("category", "CPU").param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(4));
+                .andExpect(jsonPath("$.data.total").value(14));
 
         mockMvc.perform(get("/api/hardware/" + id))
                 .andExpect(status().isOk())
@@ -308,7 +308,7 @@ class HardwareAdminApiTest {
 
         mockMvc.perform(get("/api/hardware").param("category", "GPU").param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(2));
+                .andExpect(jsonPath("$.data.total").value(15));
 
         mockMvc.perform(get("/api/hardware/12"))
                 .andExpect(status().isOk())

@@ -27,10 +27,10 @@ class HardwareApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.items.length()").value(12))
-                .andExpect(jsonPath("$.data.total").value(28))
+                .andExpect(jsonPath("$.data.total").value(102))
                 .andExpect(jsonPath("$.data.page").value(1))
                 .andExpect(jsonPath("$.data.size").value(12))
-                .andExpect(jsonPath("$.data.totalPages").value(3))
+                .andExpect(jsonPath("$.data.totalPages").value(9))
                 .andExpect(jsonPath("$.data.brandOptions").isArray());
     }
 
@@ -41,12 +41,13 @@ class HardwareApiTest {
                         .param("sort", "perf_desc")
                         .param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(4))
+                .andExpect(jsonPath("$.data.total").value(14))
                 .andExpect(jsonPath("$.data.items[0].category").value("CPU"))
-                .andExpect(jsonPath("$.data.items[0].perfScore").value(82))
-                .andExpect(jsonPath("$.data.items[0].price").doesNotExist())
-                .andExpect(jsonPath("$.data.items[0].priceStatus").value("UNAVAILABLE"))
-                .andExpect(jsonPath("$.data.items[0].note").value("暂无报价"));
+                .andExpect(jsonPath("$.data.items[0].id").value(33))
+                .andExpect(jsonPath("$.data.items[0].perfScore").value(97))
+                .andExpect(jsonPath("$.data.items[0].price").value(4599.00))
+                .andExpect(jsonPath("$.data.items[0].priceStatus").value("REFERENCE_PRICE"))
+                .andExpect(jsonPath("$.data.items[0].note").value("参考价，价格可能已变动"));
     }
 
     @Test
@@ -66,15 +67,15 @@ class HardwareApiTest {
                         .param("brands", "AMD", "Intel")
                         .param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(4));
+                .andExpect(jsonPath("$.data.total").value(14));
     }
 
     @Test
     void shouldReturnEmptyItemsBeyondLastPage() throws Exception {
-        mockMvc.perform(get("/api/hardware").param("page", "9"))
+        mockMvc.perform(get("/api/hardware").param("page", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(0))
-                .andExpect(jsonPath("$.data.total").value(28));
+                .andExpect(jsonPath("$.data.total").value(102));
     }
 
     @Test
@@ -85,7 +86,7 @@ class HardwareApiTest {
                 .andExpect(jsonPath("$.data.length()").value(9))
                 .andExpect(jsonPath("$.data[0].category").value("CPU"))
                 .andExpect(jsonPath("$.data[0].label").value("处理器"))
-                .andExpect(jsonPath("$.data[0].onSaleCount").value(4))
+                .andExpect(jsonPath("$.data[0].onSaleCount").value(14))
                 .andExpect(jsonPath("$.data[8].category").value("MONITOR"));
     }
 
