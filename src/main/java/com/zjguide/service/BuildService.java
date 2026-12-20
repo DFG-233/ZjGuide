@@ -18,11 +18,13 @@ import com.zjguide.engine.PricingService;
 import com.zjguide.engine.Slot;
 import com.zjguide.service.dto.BuildDetail;
 import com.zjguide.service.dto.BuildItemInput;
+import com.zjguide.service.dto.BuildPlazaPage;
 import com.zjguide.service.dto.BuildSaveCommand;
 import com.zjguide.service.dto.BuildSummary;
 import com.zjguide.service.price.dto.QuoteItem;
 import com.zjguide.service.price.dto.QuoteLine;
 import com.zjguide.service.price.dto.QuoteResult;
+import com.zjguide.web.form.BuildPlazaQueryForm;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -137,6 +139,50 @@ public class BuildService {
                 .eq(Build::getUserId, userId)
                 .orderByDesc(Build::getUpdatedAt));
         return builds.stream().map(this::toSummary).toList();
+    }
+
+    /** 方案广场（B07）：公开用户方案，排除 PRESET，按来源和价格区间筛选。 */
+    @Transactional(readOnly = true)
+    public BuildPlazaPage listPublic(BuildPlazaQueryForm form) {
+        BuildPlazaQueryForm query = form == null
+                ? new BuildPlazaQueryForm(null, null, null, null, null) : form;
+        String source = query.source() == null || query.source().isBlank() ? null : query.source().trim();
+        if (source != null && !Set.of("MANUAL", "AI").contains(source)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "来源不合法");
+        }
+        BigDecimal min = query.minPrice();
+        BigDecimal max = query.maxPrice();
+        if ((min != null && min.signum() < 0) || (max != null && max.signum() < 0)) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "价格区间不能为负");
+        }
+        if (min != null && max != null && min.compareTo(max) > 0) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "最低价不能高于最高价");
+        }
+
+        int page = query.page() == null || query.page() < 1 ? 1 : query.page();
+        int size = query.size() == null || query.size() < 1 ? 12 : Math.min(query.size(), 50);
+        LambdaQueryWrapper<Build> wrapper = new LambdaQueryWrapper<Build>()
+                .eq(Build::getStatus, STATUS_PUBLIC)
+                .ne(Build::getSource, "PRESET")
+                .orderByDesc(Build::getUpdatedAt)
+                .orderByDesc(Build::getId);
+        if (source != null) {
+            wrapper.eq(Build::getSource, source);
+        }
+        if (min != null) {
+            wrapper.ge(Build::getTotalPrice, min);
+        }
+        if (max != null) {
+            wrapper.le(Build::getTotalPrice, max);
+        }
+
+        List<Build> builds = buildMapper.selectList(wrapper);
+        int total = builds.size();
+        int totalPages = (total + size - 1) / size;
+        int from = Math.min((page - 1) * size, total);
+        int to = Math.min(from + size, total);
+        List<BuildSummary> items = builds.subList(from, to).stream().map(this::toSummary).toList();
+        return new BuildPlazaPage(items, total, page, size, totalPages);
     }
 
     /** 当前用户的方案详情；他人方案按无权限处理。 */
