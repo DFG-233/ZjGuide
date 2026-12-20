@@ -84,6 +84,7 @@ class DashboardStatsServiceTest {
     @Test
     void buildCountShouldExcludePreset() {
         long beforeTotal = service.load().builds().total();
+        long beforePreset = service.load().builds().presetCount();
         build("MANUAL", 0);
         build("AI", 1);
         build("PRESET", 1);
@@ -91,7 +92,7 @@ class DashboardStatsServiceTest {
         DashboardStats stats = service.load();
 
         assertEquals(beforeTotal + 2, stats.builds().total(), "PRESET 不计入方案数");
-        assertEquals(1, stats.builds().presetCount());
+        assertEquals(beforePreset + 1, stats.builds().presetCount());
     }
 
     @Test

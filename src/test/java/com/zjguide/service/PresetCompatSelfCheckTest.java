@@ -45,16 +45,17 @@ class PresetCompatSelfCheckTest {
     private PriceService priceService;
 
     @Test
-    void noPresetShouldPassSelfCheck() {
+    void seededPresetsShouldPassSelfCheck() {
         PresetSelfCheckResult result = presetCompatSelfCheckService.checkAllPresetBuilds();
 
-        assertEquals(0, result.presetCount());
+        assertEquals(20, result.presetCount());
         assertEquals(0, result.blockedCount());
         assertTrue(result.blocked().isEmpty());
     }
 
     @Test
     void compatiblePresetShouldPassSelfCheck() {
+        int baseline = presetCompatSelfCheckService.checkAllPresetBuilds().presetCount();
         Long cpu = newHardware("CPU", "{\"socket\":\"AM5\",\"tdp\":120}", "1000.00");
         Long board = newHardware("MOTHERBOARD",
                 "{\"socket\":\"AM5\",\"memoryType\":\"DDR5\",\"formFactor\":\"ATX\",\"m2Slots\":2}",
@@ -67,13 +68,14 @@ class PresetCompatSelfCheckTest {
 
         PresetSelfCheckResult result = presetCompatSelfCheckService.checkAllPresetBuilds();
 
-        assertEquals(1, result.presetCount());
+        assertEquals(baseline + 1, result.presetCount());
         assertEquals(0, result.blockedCount());
         assertTrue(result.blocked().isEmpty());
     }
 
     @Test
     void blockedPresetShouldBeReported() {
+        int baseline = presetCompatSelfCheckService.checkAllPresetBuilds().presetCount();
         Long cpu = newHardware("CPU", "{\"socket\":\"AM5\",\"tdp\":120}", "1000.00");
         Long board = newHardware("MOTHERBOARD",
                 "{\"socket\":\"LGA1700\",\"memoryType\":\"DDR4\",\"formFactor\":\"ATX\",\"m2Slots\":2}",
@@ -86,7 +88,7 @@ class PresetCompatSelfCheckTest {
 
         PresetSelfCheckResult result = presetCompatSelfCheckService.checkAllPresetBuilds();
 
-        assertEquals(1, result.presetCount());
+        assertEquals(baseline + 1, result.presetCount());
         assertEquals(1, result.blockedCount());
         assertEquals(1, result.blocked().size());
         assertTrue(result.blocked().get(0).blockMessages().stream()
@@ -95,6 +97,7 @@ class PresetCompatSelfCheckTest {
 
     @Test
     void offlineHardwarePresetShouldBeReportedWithoutThrowing() {
+        int baseline = presetCompatSelfCheckService.checkAllPresetBuilds().presetCount();
         Long cpu = newHardware("CPU", "{\"socket\":\"AM5\"}", "1000.00");
         Hardware hardware = hardwareMapper.selectById(cpu);
         hardware.setStatus(0);
@@ -103,7 +106,7 @@ class PresetCompatSelfCheckTest {
 
         PresetSelfCheckResult result = presetCompatSelfCheckService.checkAllPresetBuilds();
 
-        assertEquals(1, result.presetCount());
+        assertEquals(baseline + 1, result.presetCount());
         assertEquals(1, result.blockedCount());
         assertTrue(result.blocked().get(0).blockMessages().stream()
                 .anyMatch(message -> message.contains("硬件已下架")));

@@ -101,7 +101,7 @@ class HardwareDetailServiceTest {
         assertEquals("刚刚采集", hardwareDetailService.detail(fresh).platforms().get(0).fetchedText());
 
         Long twoDaysAgo = newHardware("GPU", "{}", "{}", null, 1);
-        record(twoDaysAgo, LocalDateTime.now().minusDays(2));
+        record(twoDaysAgo, LocalDateTime.now().minusDays(2).minusMinutes(5));
         assertEquals("2 天前采集", hardwareDetailService.detail(twoDaysAgo).platforms().get(0).fetchedText());
     }
 
