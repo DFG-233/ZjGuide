@@ -1,9 +1,9 @@
 /**
- * 攒机页交互（B01 选件 + B02 实时总价与校验）。
+ * 攒机页交互（B01 选件 + B02 实时总价与校验 + B06 一键改配）。
  *
  * 职责：维护九槽位选中状态、驱动选件弹层（复用 /api/hardware 查询）、
  * 槽位变更后调用 /api/build/check 展示服务端实时总价（含来源）与 block/warn 红黄提示，
- * 并把选件结果接入 B03 的保存接口。
+ * 通过 /api/build/swap-options 预览同档位替代件，并把选件结果接入 B03 的保存接口。
  *
  * 计价与兼容一律以服务端 check 结果为准，前端不自行算价、不自行判兼容。
  */
@@ -33,6 +33,11 @@
     var pickNext = document.getElementById('pickNext');
     var pickPageInfo = document.getElementById('pickPageInfo');
 
+    var swapModalEl = document.getElementById('swapModal');
+    var swapModalHint = document.getElementById('swapModalHint');
+    var swapBase = document.getElementById('swapBase');
+    var swapResults = document.getElementById('swapResults');
+
     /** 槽位代码 -> 中文名，从卡片读取，供提示文案使用。 */
     var slotLabels = {};
     /** 槽位代码 -> 选中项 {id, brand, model, price, platform, priceStatus, note, category}。 */
@@ -48,6 +53,8 @@
     var pickTotalPages = 0;
 
     var pickModal = null;
+    var swapModal = null;
+    var swapSlot = null;
 
     /** 实时试算：防抖计时器与请求序号（只采纳最后一次响应，防竞态）。 */
     var checkTimer = null;
@@ -133,6 +140,11 @@
                 pickBtn.addEventListener('click', function () { openPicker(code); });
             }
 
+            var swapBtn = nodeFor('data-swap-for', code);
+            if (swapBtn) {
+                swapBtn.addEventListener('click', function () { openSwap(code); });
+            }
+
             var clearBtn = nodeFor('data-clear-for', code);
             if (clearBtn) {
                 clearBtn.addEventListener('click', function () {
@@ -158,6 +170,10 @@
         var modelEl = nodeFor('data-model-for', code);
         var priceEl = nodeFor('data-price-for', code);
         var noteEl = nodeFor('data-note-for', code);
+        var swapBtn = nodeFor('data-swap-for', code);
+        if (swapBtn) {
+            swapBtn.disabled = !(item && !skipped);
+        }
 
         if (item && !skipped) {
             emptyEl.classList.add('d-none');
@@ -418,6 +434,119 @@
         }
     }
 
+    // ---------- 一键改配（B06）----------
+
+    function openSwap(code) {
+        var current = selections[code];
+        if (!current) {
+            return;
+        }
+        swapSlot = code;
+        swapModalHint.textContent = '为「' + (slotLabels[code] || code) + '」寻找同档位替代件';
+        swapBase.textContent = '当前：' + (current.brand ? current.brand + ' ' : '') + current.model
+            + ' · ' + priceText(current);
+        swapResults.innerHTML = '<div class="text-muted small">加载中…</div>';
+        if (swapModal && window.bootstrap) {
+            swapModal.show();
+        }
+        loadSwapOptions();
+    }
+
+    function loadSwapOptions() {
+        if (!swapSlot) {
+            return;
+        }
+        fetch('/api/build/swap-options', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ items: collectItems(), targetSlot: swapSlot })
+        })
+            .then(function (resp) { return resp.json(); })
+            .then(function (body) {
+                if (body.code !== 0 || !body.data) {
+                    swapResults.innerHTML = '<div class="alert alert-danger small">查询失败：'
+                        + escapeHtml(body.message || '未知错误') + '</div>';
+                    return;
+                }
+                renderSwapOptions(body.data);
+            })
+            .catch(function () {
+                swapResults.innerHTML = '<div class="alert alert-danger small">查询失败，请稍后重试。</div>';
+            });
+    }
+
+    function renderSwapOptions(data) {
+        var options = data.options || [];
+        if (!options.length) {
+            swapResults.innerHTML = '<div class="text-muted small">没有找到同档位替代件。</div>';
+            return;
+        }
+
+        var html = '<div class="list-group">';
+        options.forEach(function (option) {
+            var name = escapeHtml((option.brand ? option.brand + ' ' : '') + option.model);
+            var status = option.priceStatus === 'REFERENCE_PRICE' ? ' · 参考价' : '';
+            var total = option.totalPrice == null ? '—' : '¥' + Number(option.totalPrice).toFixed(2);
+            var incomplete = option.complete ? '' : ' · 含缺价件';
+            var compat = option.hasBlock
+                ? '<span class="text-danger">替换后不兼容</span>'
+                : '<span class="text-success">替换后兼容</span>';
+            html += '<div class="list-group-item">'
+                + '<div class="fw-semibold">' + name + '</div>'
+                + '<div class="small text-muted">'
+                + escapeHtml(priceText(option)) + status
+                + ' · 价差 ' + escapeHtml(option.priceDeltaText)
+                + ' · 性能差 ' + escapeHtml(option.perfDeltaText)
+                + ' · 替换后总价 ' + total + incomplete
+                + '</div>'
+                + '<div class="small mt-1">' + compat + '</div>'
+                + '<button type="button" class="btn btn-sm btn-outline-primary swap-apply mt-2"'
+                + ' data-hardware-id="' + option.hardwareId + '"'
+                + (option.hasBlock ? ' disabled' : '') + '>'
+                + (option.hasBlock ? '不兼容' : '应用改配') + '</button>'
+                + '</div>';
+        });
+        html += '</div>';
+        swapResults.innerHTML = html;
+
+        swapResults.querySelectorAll('.swap-apply').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var id = Number(btn.getAttribute('data-hardware-id'));
+                var option = options.find(function (x) { return x.hardwareId === id; });
+                if (option) {
+                    applySwap(option);
+                }
+            });
+        });
+    }
+
+    function applySwap(option) {
+        if (!swapSlot || option.hasBlock) {
+            return;
+        }
+        selections[swapSlot] = {
+            id: option.hardwareId,
+            category: option.category,
+            brand: option.brand,
+            model: option.model,
+            price: option.price,
+            platform: option.platform,
+            priceStatus: option.priceStatus,
+            note: option.priceDeltaText + ' / ' + option.perfDeltaText
+        };
+        if (notNeededBoxes[swapSlot]) {
+            notNeededBoxes[swapSlot].checked = false;
+        }
+        renderSlot(swapSlot);
+        renderSummary();
+        scheduleCheck();
+        if (swapModal && window.bootstrap) {
+            swapModal.hide();
+        }
+        showNotice('已替换为 ' + (option.brand ? option.brand + ' ' : '') + option.model
+            + '，已重新计价与校验。', 'success');
+    }
+
     // ---------- 保存接入 ----------
 
     function buildSaveCommand() {
@@ -490,6 +619,9 @@
 
         if (window.bootstrap && pickModalEl) {
             pickModal = new bootstrap.Modal(pickModalEl);
+        }
+        if (window.bootstrap && swapModalEl) {
+            swapModal = new bootstrap.Modal(swapModalEl);
         }
 
         var searchTimer = null;

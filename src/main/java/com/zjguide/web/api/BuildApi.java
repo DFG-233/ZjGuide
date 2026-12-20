@@ -3,11 +3,14 @@ package com.zjguide.web.api;
 import com.zjguide.common.ApiResponse;
 import com.zjguide.service.BuildCheckService;
 import com.zjguide.service.BuildService;
+import com.zjguide.service.BuildSwapService;
 import com.zjguide.service.dto.BuildCheckRequest;
 import com.zjguide.service.dto.BuildCheckResult;
 import com.zjguide.service.dto.BuildDetail;
 import com.zjguide.service.dto.BuildSaveCommand;
 import com.zjguide.service.dto.BuildSummary;
+import com.zjguide.service.dto.BuildSwapRequest;
+import com.zjguide.service.dto.BuildSwapResult;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,10 +35,13 @@ public class BuildApi {
 
     private final BuildService buildService;
     private final BuildCheckService buildCheckService;
+    private final BuildSwapService buildSwapService;
 
-    public BuildApi(BuildService buildService, BuildCheckService buildCheckService) {
+    public BuildApi(BuildService buildService, BuildCheckService buildCheckService,
+                    BuildSwapService buildSwapService) {
         this.buildService = buildService;
         this.buildCheckService = buildCheckService;
+        this.buildSwapService = buildSwapService;
     }
 
     /**
@@ -46,6 +52,16 @@ public class BuildApi {
     @PostMapping("/check")
     public ApiResponse<BuildCheckResult> check(@Valid @RequestBody BuildCheckRequest request) {
         return ApiResponse.ok(buildCheckService.check(request.items()));
+    }
+
+    /**
+     * 攒机一键改配候选（B06）：只读返回同档位替代件、价差/性能差与替换后试算结果。
+     *
+     * <p>游客可用（与攒机页和 B02 试算一致）；不落库、不改保存语义。</p>
+     */
+    @PostMapping("/swap-options")
+    public ApiResponse<BuildSwapResult> swapOptions(@Valid @RequestBody BuildSwapRequest request) {
+        return ApiResponse.ok(buildSwapService.options(request));
     }
 
     @PostMapping
