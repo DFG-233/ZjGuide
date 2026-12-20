@@ -44,6 +44,8 @@ public class WebConfig implements WebMvcConfigurer {
                         "/login", "/register",
                         "/error",
                         // B02 攒机实时试算：只读无副作用，攒机页游客可选件查看，需游客可用
-                        "/api/build/check");
+                        "/api/build/check",
+                        // B06 一键改配候选预览：只读无副作用，攒机页游客可用
+                        "/api/build/swap-options");
     }
 }
