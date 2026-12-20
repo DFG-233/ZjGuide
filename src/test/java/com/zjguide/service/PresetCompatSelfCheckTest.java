@@ -1,5 +1,6 @@
 package com.zjguide.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.zjguide.config.DataSeedCheckRunner;
 import com.zjguide.domain.entity.Build;
 import com.zjguide.domain.entity.BuildItem;
@@ -127,6 +128,32 @@ class PresetCompatSelfCheckTest {
 
         assertTrue(ex.getMessage().contains("平台预置方案自检失败"));
         assertTrue(ex.getMessage().contains("启动阻断预置方案"));
+    }
+
+    @Test
+    void runnerShouldAcceptStartupWhenExactlyTwentyPresets() {
+        // 种子数据恰好 20 套且 0 阻断，启动自检应通过
+        dataSeedCheckRunner.run(null);
+    }
+
+    @Test
+    void runnerShouldRejectStartupWhenPresetCountIsNotTwenty() {
+        // 删除一套种子，数量变为 19 套、仍 0 阻断，应被严格数量断言拦截
+        List<Build> presets = buildMapper.selectList(new LambdaQueryWrapper<Build>()
+                .eq(Build::getSource, "PRESET")
+                .isNull(Build::getUserId));
+        assertEquals(20, presets.size());
+        Long victim = presets.get(0).getId();
+        buildItemMapper.delete(new LambdaQueryWrapper<BuildItem>()
+                .eq(BuildItem::getBuildId, victim));
+        buildMapper.deleteById(victim);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> dataSeedCheckRunner.run(null));
+
+        assertTrue(ex.getMessage().contains("平台预置方案数量自检失败"));
+        assertTrue(ex.getMessage().contains("期望 20 套"));
+        assertTrue(ex.getMessage().contains("实际 19 套"));
     }
 
     private Long newHardware(String category, String compatTags, String price) {
