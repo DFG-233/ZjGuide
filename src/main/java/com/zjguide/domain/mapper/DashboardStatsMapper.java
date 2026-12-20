@@ -21,10 +21,12 @@ public interface DashboardStatsMapper {
             + "OR EXISTS (SELECT 1 FROM price p WHERE p.hardware_id = h.id AND p.expires_at > #{now}))")
     long countPriceCovered(@Param("now") LocalDateTime now);
 
-    /** 热门配件 Top10：按被方案使用的数量降序。 */
+    /** 热门配件 Top10：只统计用户方案（排除 PRESET 预置内容），按被使用数量降序。 */
     @Select("SELECT bi.hardware_id AS hardwareId, h.category AS category, h.brand AS brand, "
             + "h.model AS model, SUM(bi.qty) AS usedCount "
             + "FROM build_item bi JOIN hardware h ON h.id = bi.hardware_id "
+            + "JOIN build b ON b.id = bi.build_id "
+            + "WHERE b.source <> 'PRESET' "
             + "GROUP BY bi.hardware_id, h.category, h.brand, h.model "
             + "ORDER BY SUM(bi.qty) DESC, bi.hardware_id ASC LIMIT 10")
     List<TopPartRow> selectTopParts();

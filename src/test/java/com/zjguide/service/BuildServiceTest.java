@@ -194,7 +194,8 @@ class BuildServiceTest {
 
         assertEquals(ErrorCode.BAD_REQUEST, ex.getCode());
         assertTrue(ex.getMessage().contains("不兼容"));
-        assertEquals(0, buildMapper.selectCount(new LambdaQueryWrapper<Build>()));
+        assertEquals(0, buildMapper.selectCount(new LambdaQueryWrapper<Build>()
+                .isNotNull(Build::getUserId)));
     }
 
     @Test
@@ -206,7 +207,8 @@ class BuildServiceTest {
 
         assertEquals(ErrorCode.BAD_REQUEST, ex.getCode());
         assertTrue(ex.getMessage().contains("缺价"));
-        assertEquals(0, buildMapper.selectCount(new LambdaQueryWrapper<Build>()));
+        assertEquals(0, buildMapper.selectCount(new LambdaQueryWrapper<Build>()
+                .isNotNull(Build::getUserId)));
     }
 
     @Test
