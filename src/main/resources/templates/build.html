@@ -69,6 +69,8 @@
                 <div class="card-footer d-flex gap-2">
                     <button type="button" class="btn btn-sm btn-primary btn-pick"
                             th:attr="data-pick-for=${slot.code}">选择</button>
+                    <button type="button" class="btn btn-sm btn-outline-info btn-swap"
+                            th:attr="data-swap-for=${slot.code}" disabled>一键改配</button>
                     <button type="button" class="btn btn-sm btn-outline-secondary btn-clear"
                             th:attr="data-clear-for=${slot.code}">移除</button>
                 </div>
@@ -120,6 +122,30 @@
                     <button type="button" class="btn btn-sm btn-outline-secondary me-2" id="pickPrev">上一页</button>
                     <span class="align-self-center small" id="pickPageInfo"></span>
                     <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="pickNext">下一页</button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 一键改配弹层 -->
+<div class="modal fade" id="swapModal" tabindex="-1" aria-labelledby="swapModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title" id="swapModalLabel">一键改配</h5>
+                    <small class="text-muted" id="swapModalHint"></small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div class="small text-muted mb-3" id="swapBase"></div>
+                <div id="swapResults">
+                    <div class="text-muted small">加载中…</div>
                 </div>
             </div>
             <div class="modal-footer">
