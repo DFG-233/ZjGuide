@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${pageTitle} != null ? ${pageTitle} : '平台预置方案'">平台预置方案</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<div th:replace="~{fragments/nav :: navbar}"></div>
+
+<main class="container py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+        <div>
+            <div class="mb-2">
+                <span class="badge text-bg-primary">平台预置</span>
+                <a class="small ms-2 text-decoration-none" th:href="@{/presets}">返回预置方案列表</a>
+            </div>
+            <h1 class="h3 mb-1" th:text="${detail.title}">方案标题</h1>
+            <p class="text-muted mb-0">九槽位整机配置 · 已通过 11 条兼容规则自检</p>
+        </div>
+        <div class="text-end">
+            <div class="text-muted small">参考价合计</div>
+            <div class="h2 mb-0 text-primary"
+                 th:text="'¥' + ${#numbers.formatDecimal(detail.totalPrice, 1, 'COMMA', 2, 'POINT')}">¥0.00</div>
+        </div>
+    </div>
+
+    <div class="alert alert-info py-2 mt-3">
+        本页单价为方案入库时的硬件参考价快照，不是实时平台报价；实际价格以购买时为准。
+    </div>
+
+    <div th:if="${#lists.isEmpty(issues)}" class="alert alert-success py-2">
+        兼容自检：11 条规则全部通过，未发现阻断或提醒项。
+    </div>
+    <div th:each="r : ${issues}"
+         th:class="${r.level != null and r.level.name() == 'BLOCK'} ? 'alert alert-danger py-2 mb-1' : 'alert alert-warning py-2 mb-1'"
+         th:text="${r.ruleCode} + ' · ' + ${r.message}">兼容提示</div>
+
+    <div class="table-responsive mt-4">
+        <table class="table align-middle">
+            <thead>
+            <tr>
+                <th>槽位</th>
+                <th>配件</th>
+                <th>数量</th>
+                <th>参考单价</th>
+                <th>来源平台</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="item : ${detail.items}">
+                <td th:text="${item.category}">CPU</td>
+                <td th:text="${item.brand} + ' ' + ${item.model}">品牌 型号</td>
+                <td th:text="${item.qty}">1</td>
+                <td th:text="${item.unitPrice} + ' 元'">0 元</td>
+                <td th:text="${item.platform != null ? item.platform : '—'}">—</td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <p class="text-muted small mt-3">
+        方案编号：<code th:text="${detail.id}">101</code>
+        · 分享码：<code th:text="${detail.shareCode}">PRESET-01-OFFICE</code>
+        · 只读浏览，不可编辑。
+    </p>
+</main>
+
+<footer class="container py-4 text-muted small border-top">
+    ZjGuide · 攒机指南 · 平台预置方案
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

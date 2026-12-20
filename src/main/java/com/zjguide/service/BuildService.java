@@ -143,8 +143,7 @@ public class BuildService {
 
     /** 方案广场（B07）：公开用户方案，排除 PRESET，按来源和价格区间筛选。 */
     @Transactional(readOnly = true)
-    public BuildPlazaPage listPublic(BuildPlazaQueryForm form) {
-        BuildPlazaQueryForm query = form == null
+    public BuildPlazaPage listPublic(BuildPlazaQueryForm form) {        BuildPlazaQueryForm query = form == null
                 ? new BuildPlazaQueryForm(null, null, null, null, null) : form;
         String source = query.source() == null || query.source().isBlank() ? null : query.source().trim();
         if (source != null && !Set.of("MANUAL", "AI").contains(source)) {
@@ -183,6 +182,35 @@ public class BuildService {
         int to = Math.min(from + size, total);
         List<BuildSummary> items = builds.subList(from, to).stream().map(this::toSummary).toList();
         return new BuildPlazaPage(items, total, page, size, totalPages);
+    }
+
+    /** 平台预置方案列表（B05）：20 套 PRESET，按参考总价升序，游客可见。 */
+    @Transactional(readOnly = true)
+    public List<BuildSummary> listPresets() {
+        return buildMapper.selectList(new LambdaQueryWrapper<Build>()
+                        .eq(Build::getSource, "PRESET")
+                        .eq(Build::getStatus, STATUS_PUBLIC)
+                        .isNull(Build::getUserId)
+                        .orderByAsc(Build::getTotalPrice)
+                        .orderByAsc(Build::getId))
+                .stream()
+                .map(this::toSummary)
+                .toList();
+    }
+
+    /** 平台预置方案详情（B05）：只允许 PRESET、启用、无归属的方案，其余按 404 处理。 */
+    @Transactional(readOnly = true)
+    public BuildDetail getPreset(Long id) {
+        if (id == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "预置方案不存在");
+        }
+        Build build = buildMapper.selectById(id);
+        if (build == null || !"PRESET".equals(build.getSource())
+                || build.getUserId() != null
+                || build.getStatus() == null || build.getStatus() != STATUS_PUBLIC) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "预置方案不存在");
+        }
+        return toDetail(build);
     }
 
     /** 当前用户的方案详情；他人方案按无权限处理。 */
