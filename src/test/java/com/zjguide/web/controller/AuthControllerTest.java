@@ -42,6 +42,9 @@ class AuthControllerTest {
 
     @Test
     void validSubmitShouldRedirectToLogin() throws Exception {
+        // V8 迁移会预置一个 admin 管理员账号，这里只断言注册前后用户数量 +1
+        Long before = userMapper.selectCount(null);
+
         mockMvc.perform(post("/register")
                         .param("username", "newuser")
                         .param("password", "secret123")
@@ -50,8 +53,8 @@ class AuthControllerTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/login"));
 
-        Long count = userMapper.selectCount(null);
-        org.junit.jupiter.api.Assertions.assertEquals(1L, count);
+        Long after = userMapper.selectCount(null);
+        org.junit.jupiter.api.Assertions.assertEquals(before + 1L, after);
     }
 
     @Test
