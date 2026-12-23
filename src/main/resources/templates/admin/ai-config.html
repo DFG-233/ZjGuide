@@ -17,6 +17,7 @@
             <p class="text-muted small mb-0">管理模型供应商、默认配置与连通性。</p>
         </div>
         <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary" th:href="@{/admin/ai-logs}">调用日志</a>
             <a class="btn btn-outline-secondary" th:href="@{/admin/ai-prompts}">提示词管理</a>
             <button type="button" class="btn btn-primary" id="addBtn">新增配置</button>
         </div>
@@ -24,10 +25,16 @@
 
     <div id="pageAlert" class="alert d-none" role="alert"></div>
 
+    <div id="secretWarning" class="alert alert-warning d-none" role="alert">
+        <strong>加密密钥未配置</strong>：当前无法保存 API Key。
+        请在启动应用前设置环境变量 <code>AI_KEY_SECRET</code>（任意足够长的随机串），重启后本条提示会自动消失。
+    </div>
+
     <div class="card">
         <div class="card-body p-0">
             <div id="emptyState" class="p-4 text-center text-muted d-none">
-                尚未配置供应商，AI 将使用规则解析。
+                尚未配置供应商，AI 将使用规则解析。<br>
+                <span class="small">至少需要一条「默认」配置，AI 才会调用模型；新增第一条时会自动设为默认。</span>
             </div>
             <div class="table-responsive">
                 <table class="table table-hover mb-0 align-middle d-none" id="configTable">

@@ -73,9 +73,33 @@ class AiConfigServiceTest {
         assertNotNull(saved.getApiKeyCipher());
         assertNotEquals("sk-1234567890abcdef", saved.getApiKeyCipher());
         assertEquals("https://api.deepseek.com", saved.getBaseUrl());
-        assertEquals(0, saved.getIsDefault());
+        // D3：库内没有默认配置时，首个配置自动设为默认
+        assertEquals(1, saved.getIsDefault());
         assertEquals("sk-****cdef", view.maskedKey());
         assertTrue(view.keyUsable());
+    }
+
+    /** D3：已有默认配置时，新增配置不抢默认。 */
+    @Test
+    void secondConfigShouldNotBecomeDefault() {
+        AiConfigService svc = service();
+        AiConfigView first = svc.create(request("sk-1234567890abcdef"));
+        AiConfigView second = svc.create(request("sk-abcdefghijklmnop"));
+
+        assertEquals(1, configMapper.selectById(first.id()).getIsDefault());
+        assertEquals(0, configMapper.selectById(second.id()).getIsDefault());
+    }
+
+    /** D3：删除唯一的默认配置后，再新增仍会自动成为默认。 */
+    @Test
+    void createAfterDefaultDeletedShouldBecomeDefaultAgain() {
+        AiConfigService svc = service();
+        AiConfigView first = svc.create(request("sk-1234567890abcdef"));
+        svc.delete(first.id());
+
+        AiConfigView next = svc.create(request("sk-abcdefghijklmnop"));
+
+        assertEquals(1, configMapper.selectById(next.id()).getIsDefault());
     }
 
     @Test
@@ -199,7 +223,18 @@ class AiConfigServiceTest {
         assertEquals("deepseek-chat", result.model());
         assertEquals("sk-1234567890abcdef", captured.get().apiKey());
         assertEquals("https://api.deepseek.com", captured.get().baseUrl());
-        assertEquals(20, captured.get().timeoutSeconds());
+        // D6：连通性测试使用固定 5 秒超时，不沿用调用超时（配置里是 20）
+        assertEquals(5, captured.get().timeoutSeconds());
+    }
+
+    /** D2：加密主密钥是否配置可被页面查询。 */
+    @Test
+    void keySecretConfiguredFlagShouldFollowCipher() {
+        assertTrue(service().isKeySecretConfigured());
+
+        AiConfigService noSecret = new AiConfigService(
+                configMapper, defaultMapper, new ApiKeyCipher(""), req -> new LlmCallResult("OK", 1, 1L));
+        assertFalse(noSecret.isKeySecretConfigured());
     }
 
     @Test

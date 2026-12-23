@@ -3,6 +3,7 @@ package com.zjguide.web.admin;
 import com.zjguide.common.ApiResponse;
 import com.zjguide.service.ai.AiConfigService;
 import com.zjguide.service.ai.dto.AiConfigSaveRequest;
+import com.zjguide.service.ai.dto.AiConfigStatus;
 import com.zjguide.service.ai.dto.AiConfigTestResult;
 import com.zjguide.service.ai.dto.AiConfigView;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -29,6 +30,11 @@ public class AiConfigApi {
 
     public AiConfigApi(AiConfigService configService) {
         this.configService = configService;
+    }
+
+    @GetMapping("/status")
+    public ApiResponse<AiConfigStatus> status() {
+        return ApiResponse.ok(new AiConfigStatus(configService.isKeySecretConfigured()));
     }
 
     @GetMapping

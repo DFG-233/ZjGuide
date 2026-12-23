@@ -53,6 +53,8 @@
                        th:href="@{/admin/compat-rule}">兼容规则</a>
                     <a class="nav-link" th:if="${currentUser.admin}"
                        th:href="@{/admin/inspection}">数据巡检</a>
+                    <a class="nav-link" th:if="${currentUser.admin}"
+                       th:href="@{/admin/ai-logs}">AI 日志</a>
                     <span class="navbar-text ms-2"
                           th:text="${currentUser.nickname != null ? currentUser.nickname : currentUser.username}">用户</span>
                     <form th:action="@{/logout}" method="post" class="d-inline ms-2">

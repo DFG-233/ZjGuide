@@ -41,6 +41,8 @@ public class AiConfigService {
     private static final int MAX_KEY_LENGTH = 500;
     private static final BigDecimal DEFAULT_TEMPERATURE = new BigDecimal("0.30");
     private static final int DEFAULT_TIMEOUT = 20;
+    /** 连通性测试的固定超时（D6）：只验证能不能通，不应让管理员等满调用超时。 */
+    static final int TEST_TIMEOUT_SECONDS = 5;
     private static final String TEST_SYSTEM_PROMPT = "你是一个连通性测试助手。只回复 OK。";
     private static final String TEST_USER_PROMPT = "连通性测试";
 
@@ -68,9 +70,17 @@ public class AiConfigService {
     public AiConfigView create(AiConfigSaveRequest request) {
         AiConfig config = new AiConfig();
         applyAndValidate(request, config, true);
-        config.setIsDefault(0);
+        // D3：没有任何默认配置时，首个配置自动设为默认，避免「配好了却不生效」
+        boolean noDefaultYet = configMapper.selectCount(
+                new LambdaQueryWrapper<AiConfig>().eq(AiConfig::getIsDefault, 1)) == 0;
+        config.setIsDefault(noDefaultYet ? 1 : 0);
         configMapper.insert(config);
         return toView(config);
+    }
+
+    /** 加密主密钥是否已配置（D2）：供后台页面在保存前给出前置提示。 */
+    public boolean isKeySecretConfigured() {
+        return apiKeyCipher.isAvailable();
     }
 
     /** 编辑配置。apiKey 留空表示沿用原密文；clearKey=true 清空密钥。 */
@@ -134,14 +144,14 @@ public class AiConfigService {
                     apiKey,
                     model,
                     config.getTemperature() == null ? 0.3 : config.getTemperature().doubleValue(),
-                    config.getTimeoutSeconds() == null ? DEFAULT_TIMEOUT : config.getTimeoutSeconds(),
+                    TEST_TIMEOUT_SECONDS,
                     TEST_SYSTEM_PROMPT,
                     TEST_USER_PROMPT));
             long latency = result != null ? Math.max(0L, result.latencyMs()) : elapsedMillis(startedAt);
             return AiConfigTestResult.ok(latency, model);
         } catch (LlmException ex) {
-            log.warn("AI 配置连通性测试失败：id={}, model={}, status={}, message={}", 
-                    id, model, ex.getStatusCode(), ex.getMessage());
+            log.warn("AI 配置连通性测试失败：id={}, model={}, kind={}, status={}, message={}", 
+                    id, model, ex.getFailureKind(), ex.getStatusCode(), ex.getMessage());
             return AiConfigTestResult.fail(elapsedMillis(startedAt), model,
                     StringUtils.hasText(ex.getMessage()) ? ex.getMessage() : "模型调用失败");
         } catch (RuntimeException ex) {
@@ -202,12 +212,14 @@ public class AiConfigService {
             config.setApiKeyCipher(null);
         } else if (hasApiKey) {
             if (!apiKeyCipher.isAvailable()) {
-                throw new BusinessException(ErrorCode.BAD_REQUEST, "未配置 AI_KEY_SECRET，无法加密保存 API Key");
+                throw new BusinessException(ErrorCode.BAD_REQUEST,
+                        "未配置 AI_KEY_SECRET，无法加密保存 API Key；该环境变量需在启动应用前设置");
             }
             try {
                 config.setApiKeyCipher(apiKeyCipher.encrypt(apiKey));
             } catch (IllegalStateException ex) {
-                throw new BusinessException(ErrorCode.BAD_REQUEST, "API Key 加密失败，请检查 AI_KEY_SECRET 配置");
+                throw new BusinessException(ErrorCode.BAD_REQUEST,
+                        "API Key 加密失败，请检查 AI_KEY_SECRET 配置后重启应用");
             }
         }
     }
