@@ -36,6 +36,13 @@ public class AdminPageController {
         return "admin/ai-prompts";
     }
 
+    /** AI 调用日志（D4）：排查降级与超时原因的管理页面。 */
+    @GetMapping("/admin/ai-logs")
+    public String aiLogsPage(Model model) {
+        model.addAttribute("pageTitle", "AI 调用日志");
+        return "admin/ai-logs";
+    }
+
     @GetMapping("/admin/compat-rule")
     public String compatRulePage(Model model) {
         model.addAttribute("pageTitle", "兼容规则管理");

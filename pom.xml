@@ -63,6 +63,12 @@
             <artifactId>flyway-mysql</artifactId>
         </dependency>
 
+        <!-- AI 模型调用客户端：OkHttp 按 DNS 解析出的多个地址逐个尝试（JDK HttpClient 不做回退） -->
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>okhttp</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>

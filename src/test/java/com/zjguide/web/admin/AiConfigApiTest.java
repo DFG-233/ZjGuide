@@ -106,7 +106,35 @@ class AiConfigApiTest {
     void adminPageShouldRenderTemplate() throws Exception {
         mockMvc.perform(get("/admin/ai-config").session(adminSession))
                 .andExpect(status().isOk())
-                .andExpect(view().name("admin/ai-config"));
+                .andExpect(view().name("admin/ai-config"))
+                // D2：页面需常驻加密密钥告警区块（未配置时由脚本显示）
+                .andExpect(content().string(containsString("secretWarning")));
+    }
+
+    /** D2：状态接口返回加密主密钥是否已配置，且受管理员权限保护。 */
+    @Test
+    void statusEndpointShouldExposeKeySecretFlagOnlyToAdmin() throws Exception {
+        mockMvc.perform(get("/admin/api/ai-configs/status"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/admin/api/ai-configs/status").session(userSession))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/admin/api/ai-configs/status").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.keySecretConfigured").isBoolean());
+    }
+
+    /** D4：调用日志页面受管理员权限保护，普通用户与游客不可访问。 */
+    @Test
+    void aiLogsPageShouldRequireAdmin() throws Exception {
+        mockMvc.perform(get("/admin/ai-logs"))
+                .andExpect(status().is3xxRedirection());
+        mockMvc.perform(get("/admin/ai-logs").session(userSession))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/admin/ai-logs").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(view().name("admin/ai-logs"))
+                .andExpect(content().string(containsString("AI 调用日志")));
     }
 
     @Test

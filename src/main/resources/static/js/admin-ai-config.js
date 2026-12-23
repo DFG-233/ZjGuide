@@ -10,6 +10,7 @@
     var modal = null;
 
     var pageAlert = document.getElementById('pageAlert');
+    var secretWarning = document.getElementById('secretWarning');
     var table = document.getElementById('configTable');
     var body = document.getElementById('configBody');
     var emptyState = document.getElementById('emptyState');
@@ -149,6 +150,20 @@
         }).catch(handleError);
     }
 
+    /** D2：读取加密主密钥是否已配置，未配置时在页面顶部常驻告警。 */
+    function loadStatus() {
+        return request('/admin/api/ai-configs/status').then(function (data) {
+            if (data && data.keySecretConfigured) {
+                secretWarning.classList.add('d-none');
+            } else {
+                secretWarning.classList.remove('d-none');
+            }
+        }).catch(function () {
+            // 状态查询失败不阻断主流程，静默处理
+            secretWarning.classList.add('d-none');
+        });
+    }
+
     function resetForm() {
         form.reset();
         configId.value = '';
@@ -199,9 +214,16 @@
         var method = id ? 'PUT' : 'POST';
         saveBtn.disabled = true;
         request(url, { method: method, body: JSON.stringify(payload) })
-            .then(function () {
+            .then(function (saved) {
                 modal.hide();
-                showAlert('保存成功', 'success');
+                // D3：新增后未成为默认配置时，明确告知还需「设为默认」才生效
+                if (!id && saved && saved.isDefault !== 1) {
+                    showAlert('已保存，但当前已有默认配置；如需让这条生效，请点击「设为默认」。', 'warning');
+                } else if (!id && saved && saved.isDefault === 1) {
+                    showAlert('保存成功，已自动设为默认配置，AI 将使用该供应商。', 'success');
+                } else {
+                    showAlert('保存成功', 'success');
+                }
                 return load();
             })
             .catch(function (err) { modal.hide(); handleError(err); })
@@ -249,6 +271,7 @@
 
     document.addEventListener('DOMContentLoaded', function () {
         modal = new bootstrap.Modal(document.getElementById('configModal'));
+        loadStatus();
         load();
     });
 })();
