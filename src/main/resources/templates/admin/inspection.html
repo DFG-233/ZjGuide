@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${pageTitle}">数据巡检</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<div th:replace="~{fragments/nav :: navbar}"></div>
+
+<main class="container py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+        <div>
+            <h1 class="h4 mb-1">数据巡检</h1>
+            <p class="text-muted small mb-0">
+                只读巡检：孤儿引用、过期报价、异常价格（偏离参考价 ±50%）、不可攒机的配件组合。报告不修改任何数据。
+            </p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary" th:href="@{/admin}">返回仪表盘</a>
+            <a class="btn btn-primary" th:href="@{/admin/inspection}">重新巡检</a>
+        </div>
+    </div>
+
+    <!-- 健康结论：过期报价是常态，不参与这一判定 -->
+    <div class="alert alert-success py-2" th:if="${report.healthy}">
+        本次巡检未发现数据问题：无孤儿引用、无异常价格、无阻断方案。
+    </div>
+    <div class="alert alert-warning py-2" th:unless="${report.healthy}">
+        发现需要处理的数据问题，详见下方各区块。
+    </div>
+
+    <!-- 四张统计卡 -->
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="text-muted small">孤儿引用</span>
+                        <span class="badge text-bg-success" th:if="${report.orphanTotal == 0}">正常</span>
+                        <span class="badge text-bg-danger" th:if="${report.orphanTotal > 0}">异常</span>
+                    </div>
+                    <div class="fs-3" th:text="${report.orphanTotal}">0</div>
+                    <div class="small text-muted">五组引用关系合计</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="text-muted small">过期报价</span>
+                        <span class="badge text-bg-secondary">信息</span>
+                    </div>
+                    <div class="fs-3" th:text="${report.expiredPrices.total}">19</div>
+                    <div class="small text-muted">
+                        涉及 <span th:text="${report.expiredPrices.hardwareCount}">19</span> 个型号
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="text-muted small">异常价格</span>
+                        <span class="badge text-bg-success" th:if="${report.abnormalPriceCount == 0}">正常</span>
+                        <span class="badge text-bg-danger" th:if="${report.abnormalPriceCount > 0}">异常</span>
+                    </div>
+                    <div class="fs-3" th:text="${report.abnormalPriceCount}">0</div>
+                    <div class="small text-muted">
+                        偏离参考价 ±<span th:text="${report.abnormalThresholdPercent}">50</span>% 以上
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card h-100">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="text-muted small">阻断方案</span>
+                        <span class="badge text-bg-success" th:if="${report.blockedBuildCount == 0}">正常</span>
+                        <span class="badge text-bg-danger" th:if="${report.blockedBuildCount > 0}">异常</span>
+                    </div>
+                    <div class="fs-3" th:text="${report.blockedBuildCount}">0</div>
+                    <div class="small text-muted">
+                        已检查 <span th:text="${report.buildsChecked}">20</span> 套方案
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 1. 孤儿引用 -->
+    <div class="card mb-4">
+        <div class="card-header py-2">孤儿引用</div>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 align-middle">
+                <thead>
+                <tr>
+                    <th class="ps-3">引用关系</th>
+                    <th>字段</th>
+                    <th class="text-end">数量</th>
+                    <th>结论</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="ref : ${report.orphanRefs}">
+                    <td class="ps-3" th:text="${ref.label}">报价 → 型号</td>
+                    <td><code th:text="${ref.key}">price.hardware_id</code></td>
+                    <td class="text-end" th:text="${ref.count}">0</td>
+                    <td>
+                        <span class="badge text-bg-success" th:if="${ref.count == 0}">正常</span>
+                        <span class="badge text-bg-danger" th:if="${ref.count > 0}">异常</span>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer small text-muted">
+            存在外键时结果应为 0；非 0 说明有数据绕过外键写入，或迁移脚本漏建约束。
+        </div>
+    </div>
+
+    <!-- 2. 过期报价：常态，仅作信息 -->
+    <div class="card mb-4">
+        <div class="card-header py-2 d-flex justify-content-between align-items-center">
+            <span>过期报价</span>
+            <span class="small text-muted">
+                共 <span th:text="${report.expiredPrices.total}">19</span> 条 · 涉及
+                <span th:text="${report.expiredPrices.hardwareCount}">19</span> 个型号 · 仅展示最近
+                <span th:text="${report.expiredPrices.samples.size()}">10</span> 条
+            </span>
+        </div>
+        <div class="card-body py-3 small text-muted" th:if="${report.expiredPrices.total == 0}">未发现过期报价。</div>
+        <div class="table-responsive" th:if="${report.expiredPrices.total > 0}">
+            <table class="table table-sm table-hover mb-0 align-middle">
+                <thead>
+                <tr>
+                    <th class="ps-3">型号</th>
+                    <th>平台</th>
+                    <th class="text-end">快照价</th>
+                    <th>采集时间</th>
+                    <th>过期时间</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="row : ${report.expiredPrices.samples}">
+                    <td class="ps-3">
+                        <a th:href="@{/hardware/{id}(id=${row.hardwareId})}"
+                           th:text="${row.brand} + ' ' + ${row.model}">Colorful 战斧 RTX 5060</a>
+                    </td>
+                    <td th:text="${row.platformLabel}">京东</td>
+                    <td class="text-end"
+                        th:text="'¥ ' + ${#numbers.formatDecimal(row.price, 1, 'COMMA', 2, 'POINT')}">¥ 2,949.00</td>
+                    <td th:text="${#temporals.format(row.fetchedAt, 'yyyy-MM-dd HH:mm')}">2026-12-09 10:15</td>
+                    <td th:text="${#temporals.format(row.expiredAt, 'yyyy-MM-dd HH:mm')}">2026-12-09 16:15</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer small text-muted">
+            有效期 6 小时，过期属常态：前台会自动降级为参考价并标注来源，这里只提示需要补采集的型号。
+        </div>
+    </div>
+
+    <!-- 3. 异常价格 -->
+    <div class="card mb-4">
+        <div class="card-header py-2 d-flex justify-content-between align-items-center">
+            <span>异常价格</span>
+            <span class="small text-muted">
+                阈值：每平台最新快照偏离参考价 ±<span th:text="${report.abnormalThresholdPercent}">50</span>% 以上
+            </span>
+        </div>
+        <div class="card-body py-3 small text-muted" th:if="${report.abnormalPriceCount == 0}">
+            未发现异常价格：所有有参考价的型号，其平台最新快照均在 ±50% 区间内。
+        </div>
+        <div class="table-responsive" th:if="${report.abnormalPriceCount > 0}">
+            <table class="table table-sm table-hover mb-0 align-middle">
+                <thead>
+                <tr>
+                    <th class="ps-3">型号</th>
+                    <th>平台</th>
+                    <th class="text-end">最新快照价</th>
+                    <th class="text-end">参考价</th>
+                    <th class="text-end">偏离</th>
+                    <th>采集时间</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="row : ${report.abnormalPrices}">
+                    <td class="ps-3">
+                        <a th:href="@{/hardware/{id}(id=${row.hardwareId})}"
+                           th:text="${row.brand} + ' ' + ${row.model}">AMD Ryzen 7 9800X3D</a>
+                    </td>
+                    <td th:text="${row.platformLabel}">京东</td>
+                    <td class="text-end"
+                        th:text="'¥ ' + ${#numbers.formatDecimal(row.price, 1, 'COMMA', 2, 'POINT')}">¥ 9,000.00</td>
+                    <td class="text-end"
+                        th:text="'¥ ' + ${#numbers.formatDecimal(row.refPrice, 1, 'COMMA', 2, 'POINT')}">¥ 3,499.00</td>
+                    <td class="text-end">
+                        <span class="badge"
+                              th:classappend="${row.deviationPercent.signum() > 0} ? 'text-bg-danger' : 'text-bg-warning'"
+                              th:text="(${row.deviationPercent.signum() > 0} ? '+' : '') + ${#numbers.formatDecimal(row.deviationPercent, 1, 'COMMA', 1, 'POINT')} + '%'">
+                            +157.2%
+                        </span>
+                    </td>
+                    <td th:text="${#temporals.format(row.fetchedAt, 'yyyy-MM-dd HH:mm')}">2026-12-19 15:54</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer small text-muted">
+            没有参考价的型号不参与判定：缺少基准时不做「异常」猜测。
+        </div>
+    </div>
+
+    <!-- 4. 不可攒机组合 -->
+    <div class="card mb-4">
+        <div class="card-header py-2 d-flex justify-content-between align-items-center">
+            <span>不可攒机的配件组合</span>
+            <span class="small text-muted">
+                已检查 <span th:text="${report.buildsChecked}">20</span> 套方案，复用 B02 试算与 C 规则
+            </span>
+        </div>
+        <div class="card-body py-3 small text-muted" th:if="${report.blockedBuildCount == 0}">
+            未发现阻断方案：所有已保存方案（含平台预置）均通过兼容校验。
+        </div>
+        <div class="table-responsive" th:if="${report.blockedBuildCount > 0}">
+            <table class="table table-sm table-hover mb-0 align-middle">
+                <thead>
+                <tr>
+                    <th class="ps-3">方案</th>
+                    <th>来源</th>
+                    <th>问题</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="row : ${report.blockedBuilds}">
+                    <td class="ps-3">
+                        <span class="text-muted small me-1" th:text="'#' + ${row.buildId}">#101</span>
+                        <span th:text="${row.title}">入门办公</span>
+                    </td>
+                    <td th:text="${row.source == 'PRESET' ? '平台预置' : (row.source == 'AI' ? 'AI 生成' : '用户方案')}">
+                        平台预置
+                    </td>
+                    <td>
+                        <ul class="mb-0 ps-3 small">
+                            <li th:each="message : ${row.messages}" th:text="${message}">FR-CP-01：CPU 插槽与主板不匹配</li>
+                        </ul>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer small text-muted">
+            明细为空、硬件下架或数据不合法的方案同样会被列出，并标明原因；巡检只报告，不修改方案。
+        </div>
+    </div>
+
+    <p class="small text-muted mb-0">
+        巡检时间 <span th:text="${#temporals.format(report.checkedAt, 'yyyy-MM-dd HH:mm:ss')}">2026-12-22 17:30:00</span>
+        · 数据口径：报价取 `price` 快照、参考价取 `hardware.ref_price`、兼容结论取 C 规则。
+    </p>
+</main>
+
+<footer class="container py-4 text-muted small border-top">
+    ZjGuide · 攒机指南 · 当前模块：数据巡检
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
