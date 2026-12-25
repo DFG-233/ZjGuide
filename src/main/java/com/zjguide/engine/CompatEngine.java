@@ -39,9 +39,9 @@ public class CompatEngine {
     private static final String RULE_MONITOR_PERFORMANCE = "FR-CP-09";
     private static final String RULE_DUAL_CHANNEL = "FR-CP-10";
     private static final String RULE_M2_SLOTS = "FR-CP-11";
-    /** 种子规则阈值：2K/4K 最低显卡性能分，均为 0；按 minScore 字面语义比较。 */
-    private static final int MIN_SCORE_2K = 0;
-    private static final int MIN_SCORE_4K = 0;
+    /** FR-CP-09 阈值：2K/4K 最低显卡性能分，与 V9 迁移后的 compat_rule.cond 一致。 */
+    private static final int MIN_SCORE_2K = 40;
+    private static final int MIN_SCORE_4K = 60;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 需求 FR-CP-01～11，共 11 条判定规则：7 block + 4 warn。 */

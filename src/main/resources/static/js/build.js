@@ -18,6 +18,9 @@
     var totalSource = document.getElementById('totalSource');
     var selectedCount = document.getElementById('selectedCount');
     var saveBtn = document.getElementById('saveBtn');
+    var saveTitle = document.getElementById('saveTitle');
+    var saveStatus = document.getElementById('saveStatus');
+    var savePriceWarning = document.getElementById('savePriceWarning');
     var compatPanel = document.getElementById('compatPanel');
     var compatBlock = document.getElementById('compatBlock');
     var compatWarn = document.getElementById('compatWarn');
@@ -59,8 +62,9 @@
     /** 实时试算：防抖计时器与请求序号（只采纳最后一次响应，防竞态）。 */
     var checkTimer = null;
     var checkSeq = 0;
-    /** 最近一次试算是否存在阻断，供保存前拦截。 */
+    /** 最近一次试算是否存在阻断 / 缺价件，供保存前拦截与提示。 */
     var lastHasBlock = false;
+    var lastUnavailableCount = 0;
 
     // ---------- 工具 ----------
 
@@ -238,6 +242,8 @@
         var seq = ++checkSeq;
         if (!items.length) {
             lastHasBlock = false;
+            lastUnavailableCount = 0;
+            renderSavePriceWarning();
             grandTotal.textContent = '¥0.00';
             totalSource.textContent = '选取件后自动计算';
             renderCompat({ hasBlock: false, warnCount: 0, compatResults: [] });
@@ -272,15 +278,30 @@
 
     function renderCheckResult(data) {
         lastHasBlock = !!data.hasBlock;
+        lastUnavailableCount = !data.complete && data.unavailableCount > 0 ? data.unavailableCount : 0;
+        renderSavePriceWarning();
         grandTotal.textContent = '¥' + Number(data.totalPrice).toFixed(2);
-        if (!data.complete && data.unavailableCount > 0) {
-            totalSource.textContent = data.unavailableCount + ' 件暂无报价，未计入总价';
+        if (lastUnavailableCount > 0) {
+            totalSource.textContent = lastUnavailableCount + ' 件暂无报价，未计入总价';
         } else if (data.referencePriceCount > 0) {
             totalSource.textContent = '含 ' + data.referencePriceCount + ' 件参考价，来源见各槽位';
         } else {
             totalSource.textContent = '含来源平台 · 与硬件库同源';
         }
         renderCompat(data);
+    }
+
+    function renderSavePriceWarning() {
+        if (!savePriceWarning) {
+            return;
+        }
+        if (lastUnavailableCount > 0) {
+            savePriceWarning.textContent = '当前配置含 ' + lastUnavailableCount
+                + ' 件缺价硬件，未计入总价，不能保存。请替换为有报价的型号（参考价可使用）后重试。';
+            savePriceWarning.classList.remove('d-none');
+        } else {
+            savePriceWarning.classList.add('d-none');
+        }
     }
 
     function renderCompat(data) {
@@ -550,10 +571,12 @@
     // ---------- 保存接入 ----------
 
     function buildSaveCommand() {
+        var title = saveTitle && saveTitle.value ? saveTitle.value.trim() : '我的攒机方案';
+        var status = saveStatus ? parseInt(saveStatus.value, 10) : 0;
         return {
-            title: '我的攒机方案',
+            title: title || '我的攒机方案',
             source: 'MANUAL',
-            status: 0,
+            status: status === 1 ? 1 : 0,
             items: collectItems()
         };
     }
@@ -566,6 +589,11 @@
         }
         if (lastHasBlock) {
             showNotice('存在不兼容配置，请调整后再保存。', 'danger');
+            return;
+        }
+        if (lastUnavailableCount > 0) {
+            showNotice('当前配置含 ' + lastUnavailableCount
+                + ' 件缺价硬件，未计入总价，不能保存；请替换为有报价的型号。', 'warning');
             return;
         }
         saveBtn.disabled = true;
@@ -582,7 +610,14 @@
             })
             .then(function (body) {
                 if (body.code === 0) {
-                    showNotice('方案已保存。', 'success');
+                    var data = body.data || {};
+                    var msg = command.status === 1
+                        ? '方案已公开保存，可在方案广场查看。'
+                        : '方案已保存为草稿。';
+                    if (data.shareCode) {
+                        msg += ' 分享链接：/share/' + data.shareCode;
+                    }
+                    showNotice(msg, 'success');
                 } else {
                     showNotice(body.message || '保存失败，请稍后重试。', 'danger');
                 }

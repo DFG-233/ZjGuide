@@ -330,7 +330,13 @@ public class BuildService {
 
         QuoteResult quote = pricingService.quote(quoteLines);
         if (!quote.complete()) {
-            throw new BusinessException(ErrorCode.BAD_REQUEST, "存在缺价硬件，未计入总价，不能保存");
+            String unavailable = quote.items().stream()
+                    .filter(item -> item.status() == com.zjguide.service.price.PriceStatus.UNAVAILABLE)
+                    .map(item -> item.brand() + " " + item.model())
+                    .collect(Collectors.joining("、"));
+            throw new BusinessException(ErrorCode.BAD_REQUEST,
+                    "存在缺价硬件" + (unavailable.isEmpty() ? "" : "（" + unavailable + "）")
+                            + "，未计入总价，不能保存；请替换为有报价的型号");
         }
         Map<Long, QuoteItem> quoteById = quote.items().stream()
                 .collect(Collectors.toMap(QuoteItem::hardwareId, Function.identity()));
