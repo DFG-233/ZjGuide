@@ -11,6 +11,7 @@ import com.zjguide.engine.RecommendationScoreResult;
 import com.zjguide.engine.RecommendationScorer;
 import com.zjguide.engine.RecommendedBuild;
 import com.zjguide.engine.Slot;
+import com.zjguide.service.ai.Purpose;
 import com.zjguide.service.ai.dto.AiRequirement;
 import com.zjguide.service.dto.BuildItemInput;
 import com.zjguide.service.dto.BuildSaveCommand;
@@ -37,6 +38,14 @@ public class RecommendResultService {
     /** 最多返回三套。 */
     public static final int TOP_N = 3;
 
+    /**
+     * 装机必需槽位：缺任一项就不能作为可装机方案输出。
+     * 显示器可按需求「不需要」，显卡仅对游戏/剪辑等用途必需。
+     */
+    public static final List<Slot> REQUIRED_SLOTS = List.of(
+            Slot.CPU, Slot.MOTHERBOARD, Slot.RAM, Slot.SSD,
+            Slot.PSU, Slot.CASE, Slot.COOLER);
+
     private final CandidateFilterService candidateFilterService;
     private final CombinationSearchService combinationSearchService;
     private final RecommendationScorer scorer = new RecommendationScorer();
@@ -62,9 +71,20 @@ public class RecommendResultService {
             return List.of();
         }
 
-        List<ScoredCombination> scored = new ArrayList<>(searched.combinations().size());
-        for (int i = 0; i < searched.combinations().size(); i++) {
-            BuildCombination combo = searched.combinations().get(i);
+        // 必需槽位完整性护栏：R01 候选池为空时 R02 会跳过该槽位，
+        // 不能把缺主板/缺显卡的残件组合当成可装机方案打分输出。
+        List<Slot> required = requiredSlots(requirement);
+        List<BuildCombination> complete = searched.combinations().stream()
+                .filter(combo -> combo != null && combo.picks() != null
+                        && combo.picks().keySet().containsAll(required))
+                .toList();
+        if (complete.isEmpty()) {
+            return List.of();
+        }
+
+        List<ScoredCombination> scored = new ArrayList<>(complete.size());
+        for (int i = 0; i < complete.size(); i++) {
+            BuildCombination combo = complete.get(i);
             double totalScore = scoreCombination(combo, filtered).totalScore();
             scored.add(new ScoredCombination(combo, totalScore, i));
         }
@@ -81,6 +101,17 @@ public class RecommendResultService {
             result.add(toRecommendedBuild(item.combination(), item.score()));
         }
         return List.copyOf(result);
+    }
+
+    /** 按用途确定本次推荐必须覆盖的槽位。 */
+    private static List<Slot> requiredSlots(AiRequirement requirement) {
+        Purpose purpose = requirement == null ? null : requirement.getPurpose();
+        if (purpose == Purpose.GAMING || purpose == Purpose.EDITING) {
+            List<Slot> withGpu = new ArrayList<>(REQUIRED_SLOTS);
+            withGpu.add(Slot.GPU);
+            return List.copyOf(withGpu);
+        }
+        return REQUIRED_SLOTS;
     }
 
     /** 把一套推荐方案转成 B03 保存命令（source=AI、status=0 草稿）。 */

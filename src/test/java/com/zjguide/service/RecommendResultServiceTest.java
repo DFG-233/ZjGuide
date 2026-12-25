@@ -119,7 +119,7 @@ class RecommendResultServiceTest {
         String explanation = build.explanations().get(Slot.CPU);
         assertTrue(explanation.contains("事实型号X"), "解释应包含事实清单中的型号");
         assertTrue(explanation.contains("价格可能已变动"), "参考价应有提示");
-        assertEquals(1, build.referencePriceCount());
+        assertEquals(requiredWithGpu().size(), build.referencePriceCount());
     }
 
     @Test
@@ -150,10 +150,10 @@ class RecommendResultServiceTest {
         assertEquals("AI 方案", command.title());
         assertEquals("AI", command.source());
         assertEquals(0, command.status());
-        assertEquals(1, command.items().size());
-        BuildItemInput item = command.items().get(0);
+        assertEquals(requiredWithGpu().size(), command.items().size());
+        BuildItemInput item = command.items().stream()
+                .filter(i -> "CPU".equals(i.category())).findFirst().orElseThrow();
         assertEquals(combo.picks().get(Slot.CPU).hardwareId(), item.hardwareId());
-        assertEquals("CPU", item.category());
         assertEquals(1, item.qty());
     }
 
@@ -164,7 +164,31 @@ class RecommendResultServiceTest {
         return req;
     }
 
-    /** 候选池：CPU 两个 perfScore 10/90，用于分位映射。 */
+    @Test
+    void shouldRejectIncompleteCombinationForGaming() {
+        AiRequirement req = requirement(10000, Purpose.GAMING);
+        BuildCombination noMotherboard = without(combo("缺板", 5000, 50, PriceStatus.FRESH),
+                Slot.MOTHERBOARD);
+        BuildCombination noGpu = without(combo("缺卡", 5000, 50, PriceStatus.FRESH), Slot.GPU);
+        when(candidateFilterService.filter(any())).thenReturn(filterResult());
+        when(combinationSearchService.search(any(), anyInt()))
+                .thenReturn(new CombinationSearchResult(List.of(noMotherboard, noGpu), List.of()));
+
+        assertTrue(service.recommend(req).isEmpty(), "缺主板或游戏缺显卡不得产出推荐方案");
+    }
+
+    @Test
+    void shouldAllowOfficeBuildWithoutGpu() {
+        AiRequirement req = requirement(10000, Purpose.OFFICE);
+        BuildCombination office = without(combo("办公", 5000, 50, PriceStatus.FRESH), Slot.GPU);
+        when(candidateFilterService.filter(any())).thenReturn(filterResult());
+        when(combinationSearchService.search(any(), anyInt()))
+                .thenReturn(new CombinationSearchResult(List.of(office), List.of()));
+
+        assertEquals(1, service.recommend(req).size(), "办公用途显卡非必需");
+    }
+
+    /** 候选池：CPU 两个 perfScore 10/90，其余槽位各一候选，用于分位映射。 */
     private CandidateFilterResult filterResult() {
         Map<Slot, List<CandidateHardware>> pools = new EnumMap<>(Slot.class);
         pools.put(Slot.CPU, List.of(
@@ -172,17 +196,45 @@ class RecommendResultServiceTest {
                         PriceStatus.FRESH, 10, false),
                 new CandidateHardware(2L, Slot.CPU, "B", "high", BigDecimal.valueOf(1000),
                         PriceStatus.FRESH, 90, false)));
+        for (Slot slot : requiredWithGpu()) {
+            if (slot != Slot.CPU) {
+                pools.put(slot, List.of(new CandidateHardware(10L + slot.ordinal(), slot, "B",
+                        "pool-" + slot.name(), BigDecimal.valueOf(1000), PriceStatus.FRESH, 50, false)));
+            }
+        }
         return new CandidateFilterResult(new EnumMap<>(Slot.class), pools, List.of());
     }
 
-    /** 构造只含单个 CPU 槽位的组合，避免兼容 BLOCK（mock 下不查硬件）。 */
+    /** 构造覆盖全部必需槽位的组合，避免兼容 BLOCK（mock 下不查硬件）。 */
     private BuildCombination combo(String model, int price, int perfScore, PriceStatus status) {
+        List<Slot> slots = requiredWithGpu();
         EnumMap<Slot, CandidateHardware> picks = new EnumMap<>(Slot.class);
-        picks.put(Slot.CPU, new CandidateHardware((long) model.hashCode(), Slot.CPU, "B", model,
-                BigDecimal.valueOf(price), status, perfScore, false));
+        BigDecimal unit = BigDecimal.valueOf(price).divide(BigDecimal.valueOf(slots.size()),
+                java.math.RoundingMode.DOWN);
+        long seq = (long) model.hashCode();
+        for (Slot slot : slots) {
+            picks.put(slot, new CandidateHardware(Math.abs(seq++) + 1000L, slot, "B",
+                    slot == Slot.CPU ? model : model + "-" + slot.name(),
+                    unit, status, perfScore, false));
+        }
         List<CompatResult> compat = List.of(
-                new CompatResult("FR-CP-01", CompatLevel.WARN, "缺主板，无法判断"));
-        return new BuildCombination(picks, BigDecimal.valueOf(price),
-                status == PriceStatus.REFERENCE_PRICE ? 1 : 0, compat);
+                new CompatResult("FR-CP-01", CompatLevel.OK, "插槽匹配"));
+        return new BuildCombination(picks, unit.multiply(BigDecimal.valueOf(slots.size())),
+                status == PriceStatus.REFERENCE_PRICE ? slots.size() : 0, compat);
+    }
+
+    private static BuildCombination without(BuildCombination source, Slot... excluded) {
+        EnumMap<Slot, CandidateHardware> picks = new EnumMap<>(source.picks());
+        for (Slot slot : excluded) {
+            picks.remove(slot);
+        }
+        return new BuildCombination(picks, source.totalPrice(),
+                source.referencePriceCount(), source.compatResults());
+    }
+
+    private static List<Slot> requiredWithGpu() {
+        List<Slot> slots = new ArrayList<>(RecommendResultService.REQUIRED_SLOTS);
+        slots.add(Slot.GPU);
+        return slots;
     }
 }
