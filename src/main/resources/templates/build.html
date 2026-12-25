@@ -78,9 +78,28 @@
         </div>
     </div>
 
-    <div class="d-flex align-items-center gap-2 mt-4">
-        <button type="button" class="btn btn-success" id="saveBtn">保存方案</button>
-        <span class="text-muted small" id="selectedCount">已选 0 件</span>
+    <div class="mt-4">
+        <div class="row g-2 align-items-end">
+            <div class="col-12 col-md-4">
+                <label class="form-label small mb-1" for="saveTitle">方案标题</label>
+                <input type="text" class="form-control form-control-sm" id="saveTitle"
+                       maxlength="120" value="我的攒机方案">
+            </div>
+            <div class="col-8 col-md-3">
+                <label class="form-label small mb-1" for="saveStatus">可见范围</label>
+                <select class="form-select form-select-sm" id="saveStatus">
+                    <option value="0">草稿（仅自己可见）</option>
+                    <option value="1">公开（可分享、进方案广场）</option>
+                </select>
+            </div>
+            <div class="col-4 col-md-2">
+                <button type="button" class="btn btn-success w-100" id="saveBtn">保存方案</button>
+            </div>
+            <div class="col-12 col-md-3">
+                <span class="text-muted small" id="selectedCount">已选 0 件</span>
+            </div>
+        </div>
+        <div class="alert alert-warning d-none mt-2 mb-0 small" id="savePriceWarning" role="alert"></div>
     </div>
 </main>
 

@@ -207,6 +207,7 @@ class BuildServiceTest {
 
         assertEquals(ErrorCode.BAD_REQUEST, ex.getCode());
         assertTrue(ex.getMessage().contains("缺价"));
+        assertTrue(ex.getMessage().contains("替换为有报价的型号"));
         assertEquals(0, buildMapper.selectCount(new LambdaQueryWrapper<Build>()
                 .isNotNull(Build::getUserId)));
     }
