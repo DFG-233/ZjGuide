@@ -652,21 +652,41 @@ class CompatEngineTest {
     }
 
     @Test
-    void score2KAtZeroThresholdShouldPass() {
+    void score2KAtThresholdShouldPass() {
         List<CompatResult> results = engine.check(Map.of(
                 Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"2K\"}"),
-                Slot.GPU, gpuWithScore(0)));
+                Slot.GPU, gpuWithScore(40)));
         CompatResult result = resultByRuleCode(results, "FR-CP-09");
         assertEquals(CompatLevel.OK, result.level());
     }
 
     @Test
-    void score4KAtHighScoreShouldPass() {
+    void lowScore2KShouldWarnBottleneck() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"2K\"}"),
+                Slot.GPU, gpuWithScore(30)));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显示器分辨率可能对显卡造成瓶颈", result.message());
+    }
+
+    @Test
+    void score4KAtThresholdShouldPass() {
         List<CompatResult> results = engine.check(Map.of(
                 Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"4K\"}"),
-                Slot.GPU, gpuWithScore(80)));
+                Slot.GPU, gpuWithScore(60)));
         CompatResult result = resultByRuleCode(results, "FR-CP-09");
         assertEquals(CompatLevel.OK, result.level());
+    }
+
+    @Test
+    void lowScore4KShouldWarnBottleneck() {
+        List<CompatResult> results = engine.check(Map.of(
+                Slot.MONITOR, hardware("MONITOR", "{\"resolution\":\"4K\"}"),
+                Slot.GPU, gpuWithScore(30)));
+        CompatResult result = resultByRuleCode(results, "FR-CP-09");
+        assertEquals(CompatLevel.WARN, result.level());
+        assertEquals("显示器分辨率可能对显卡造成瓶颈", result.message());
     }
 
     @Test
