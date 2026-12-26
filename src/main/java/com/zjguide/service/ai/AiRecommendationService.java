@@ -99,7 +99,7 @@ public class AiRecommendationService {
         Parsed parsed;
         try {
             parsed = userConfirmed
-                    ? new Parsed(new ParseResult(request.getRequirement(), false),
+                    ? new Parsed(new ParseResult(request.getRequirement(), !llmParser.isModelAvailable()),
                             null, null, null, null, STATUS_SUCCESS)
                     : parseWithLog(requestText);
         } catch (RuntimeException ex) {

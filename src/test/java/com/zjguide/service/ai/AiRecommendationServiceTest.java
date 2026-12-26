@@ -219,7 +219,28 @@ class AiRecommendationServiceTest {
         AiRecommendResponse resp = service.recommend(userId, req);
 
         assertEquals(AiRecommendResponse.Stage.RECOMMENDED, resp.getStage());
-        assertFalse(resp.isFallback(), "用户确认的结构化需求未经过模型解析，不应标记降级");
+        // X-1：确认阶段不再经过模型解析，但当前环境无可用默认模型，
+        // 方案与解释仍走规则/模板，响应应继续标记为降级。
+        assertTrue(resp.isFallback(), "无可用模型时确认阶段也应标记降级");
+    }
+
+    /** X-1：有可用默认模型时，确认阶段不应误标降级。 */
+    @Test
+    void confirmedRequirementWithAvailableModelShouldNotMarkFallback() {
+        saveDefaultConfig();
+        // 用带密钥的解析器构造服务：测试环境未配置 AI_KEY_SECRET，自动注入的解析器无法解密
+        AiRecommendationService svc = serviceWithTransport(req -> "{}");
+        AiRecommendRequest req = new AiRecommendRequest();
+        AiRequirement r = new AiRequirement();
+        r.setBudget(5000);
+        r.setPurpose(Purpose.OFFICE);
+        r.setConfidence(1.0);
+        req.setRequirement(r);
+
+        AiRecommendResponse resp = svc.recommend(userId, req);
+
+        assertEquals(AiRecommendResponse.Stage.RECOMMENDED, resp.getStage());
+        assertFalse(resp.isFallback(), "有可用模型时确认阶段不应标记降级");
     }
 
     @Test

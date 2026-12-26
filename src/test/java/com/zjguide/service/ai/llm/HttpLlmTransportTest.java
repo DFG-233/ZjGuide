@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -79,5 +80,38 @@ class HttpLlmTransportTest {
     @Test
     void emptyFailureDescriptionShouldFallBackToDefault() {
         assertEquals("网络连接失败", transport.describeIoFailure(new IOException()));
+    }
+
+    // ---------- A-1：连接超时与总预算 ----------
+
+    /** A-1：多地址时总预算必须覆盖「逐个地址连接 + 余量」，不能被调用方的小超时掐断。 */
+    @Test
+    void budgetShouldCoverMultipleAddressAttempts() {
+        // 2 个地址 × 2s 单地址超时 + 3s 余量 = 7s
+        assertEquals(7, HttpLlmTransport.budgetSeconds(5, 2));
+        assertEquals(9, HttpLlmTransport.budgetSeconds(5, 3));
+    }
+
+    /** A-1：单地址且调用方配置更大时，以调用方配置为准，不缩短正常调用。 */
+    @Test
+    void budgetShouldRespectCallerTimeoutWhenLarger() {
+        assertEquals(20, HttpLlmTransport.budgetSeconds(20, 1));
+        assertEquals(20, HttpLlmTransport.budgetSeconds(20, 2));
+    }
+
+    /** A-1：地址数为 0 或负数时按 1 个处理，不出现负预算。 */
+    @Test
+    void budgetShouldTreatNonPositiveAddressCountAsOne() {
+        assertEquals(5, HttpLlmTransport.budgetSeconds(1, 0));
+        assertEquals(5, HttpLlmTransport.budgetSeconds(1, -3));
+    }
+
+    /** A-1：连接超时与读超时必须能被区分，避免「连不上」被误报成「调用超时」。 */
+    @Test
+    void connectTimeoutShouldBeDistinguishedFromReadTimeout() {
+        assertTrue(transport.isConnectTimeout(new SocketTimeoutException("Connect timed out")));
+        assertTrue(transport.isConnectTimeout(new SocketTimeoutException("connect timed out")));
+        assertEquals(false, transport.isConnectTimeout(new SocketTimeoutException("timeout")));
+        assertEquals(false, transport.isConnectTimeout(new SocketTimeoutException()));
     }
 }
