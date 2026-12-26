@@ -41,7 +41,12 @@ public class AiConfigService {
     private static final int MAX_KEY_LENGTH = 500;
     private static final BigDecimal DEFAULT_TEMPERATURE = new BigDecimal("0.30");
     private static final int DEFAULT_TIMEOUT = 20;
-    /** 连通性测试的固定超时（D6）：只验证能不能通，不应让管理员等满调用超时。 */
+    /**
+     * 连通性测试的固定超时（D6）：只验证能不能通，不应让管理员等满调用超时。
+     *
+     * <p>注意：传输层会按「解析出的地址数 × 单地址连接超时 + 余量」放大整次调用预算
+     * （A-1），因此多地址时实际耗时上限约为 7～9 秒，而不是恰好 5 秒。</p>
+     */
     static final int TEST_TIMEOUT_SECONDS = 5;
     private static final String TEST_SYSTEM_PROMPT = "你是一个连通性测试助手。只回复 OK。";
     private static final String TEST_USER_PROMPT = "连通性测试";

@@ -143,6 +143,25 @@ public class LlmParser {
         return LlmParseOutcome.success(validated.get(), config.getModel(), callResult.tokens(), latencyMs);
     }
 
+    /**
+     * 默认模型当前是否可用：存在 is_default=1 的配置，且密钥可解密、非空。
+     *
+     * <p>用于 X-1：用户确认结构化需求后不再经过模型解析，但若模型不可用，
+     * 最终方案与解释仍只能走规则/模板，响应应继续标记为降级。</p>
+     */
+    public boolean isModelAvailable() {
+        Optional<AiConfig> configOpt = loadDefaultConfig();
+        if (configOpt.isEmpty()) {
+            return false;
+        }
+        try {
+            String apiKey = apiKeyCipher.decrypt(configOpt.get().getApiKeyCipher());
+            return StringUtils.hasText(apiKey);
+        } catch (IllegalStateException ex) {
+            return false;
+        }
+    }
+
     /** 读取启用中的 PARSE 提示词；未注入提示词服务或读取失败时使用默认提示词。 */
     private String resolveSystemPrompt() {
         if (promptService == null) {

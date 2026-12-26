@@ -14,9 +14,12 @@ import org.springframework.stereotype.Component;
 
 import javax.net.ssl.SSLHandshakeException;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.ConnectException;
+import java.net.InetAddress;
 import java.net.NoRouteToHostException;
 import java.net.SocketTimeoutException;
+import java.net.URI;
 import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.List;
@@ -32,22 +35,30 @@ import java.util.Map;
  * 域名常解析出多个 A 记录，其中个别 CDN 地址可能不可达。JDK HttpClient 只会使用
  * 解析出的第一个地址，遇到连接超时后直接失败、不会换地址重试，表现为「AI 完全不可用」。
  * OkHttp 的 RouteSelector 会把解析出的地址逐个尝试，前一个连接失败即回退到下一个。</p>
+ *
+ * <p><strong>连接超时与总预算（A-1）</strong>：单个地址的连接超时不能等于整次调用的总预算，
+ * 否则第一个地址（如黑洞 IP）会把预算吃光，后面的地址没有机会尝试。这里把单地址连接超时
+ * 收紧到 {@value #CONNECT_TIMEOUT_SECONDS} 秒，并按「解析出的地址数 × 单地址超时 + 余量」
+ * 计算总预算（至少不低于调用方传入的 timeoutSeconds），保证多地址回退有足够时间窗口。</p>
  */
 @Component
 public class HttpLlmTransport implements LlmTransport {
 
     private static final Logger log = LoggerFactory.getLogger(HttpLlmTransport.class);
 
-    /** 连接阶段超时：单个地址等这么久仍连不上就换下一个（D1）。 */
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
+    /** 单地址连接超时（A-1）：等这么久仍连不上就换下一个地址。 */
+    static final int CONNECT_TIMEOUT_SECONDS = 2;
 
-    /** 建连后的读超时下限，实际取调用方传入的 timeoutSeconds 与它的较大值。 */
+    /** 读超时下限，实际取调用方传入的 timeoutSeconds 与它的较大值。 */
     private static final Duration MIN_READ_TIMEOUT = Duration.ofSeconds(5);
+
+    /** 总预算余量：留给成功地址完成 TLS 握手与等待模型响应。 */
+    static final int BUDGET_MARGIN_SECONDS = 3;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     private final OkHttpClient client = new OkHttpClient.Builder()
-            .connectTimeout(CONNECT_TIMEOUT)
+            .connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS))
             .readTimeout(MIN_READ_TIMEOUT)
             .build();
 
@@ -71,15 +82,15 @@ public class HttpLlmTransport implements LlmTransport {
             throw new LlmException("构造请求体失败", 0, LlmException.FailureKind.UNKNOWN, ex);
         }
 
-        // 单次调用的总超时由调用方配置决定；读写超时也按配置放宽，避免长输出被截断
+        // 单次调用的总预算：至少覆盖「逐个地址连接 + 成功地址响应」，但不低于调用方配置的 timeoutSeconds
         int timeoutSeconds = Math.max(1, request.timeoutSeconds());
-        Duration readTimeout = Duration.ofSeconds(timeoutSeconds);
-        OkHttpClient callClient = readTimeout.compareTo(MIN_READ_TIMEOUT) > 0
-                ? client.newBuilder()
-                    .readTimeout(readTimeout)
-                    .callTimeout(Duration.ofSeconds(timeoutSeconds))
-                    .build()
-                : client;
+        int addressCount = resolveAddressCount(request.baseUrl());
+        int budgetSeconds = budgetSeconds(timeoutSeconds, addressCount);
+        Duration readTimeout = Duration.ofSeconds(Math.max(timeoutSeconds, MIN_READ_TIMEOUT.toSeconds()));
+        OkHttpClient callClient = client.newBuilder()
+                .readTimeout(readTimeout)
+                .callTimeout(Duration.ofSeconds(budgetSeconds))
+                .build();
 
         Request httpRequest = new Request.Builder()
                 .url(endpoint)
@@ -96,7 +107,17 @@ public class HttpLlmTransport implements LlmTransport {
             ResponseBody responseBodyObj = response.body();
             responseBody = responseBodyObj == null ? "" : responseBodyObj.string();
         } catch (SocketTimeoutException ex) {
-            throw new LlmException("模型调用超时：" + timeoutSeconds + "s",
+            if (isConnectTimeout(ex)) {
+                // 单个地址连接超时：OkHttp 已逐个尝试全部地址，仍没有一个能在单地址超时内连上
+                throw new LlmException("模型调用失败：连接超时（" + addressCount
+                        + " 个地址均未能在 " + CONNECT_TIMEOUT_SECONDS + " 秒内建立连接）",
+                        0, LlmException.FailureKind.CONNECT, ex);
+            }
+            throw new LlmException("模型调用超时：" + timeoutSeconds + "s（等待响应超时）",
+                    0, LlmException.FailureKind.TIMEOUT, ex);
+        } catch (InterruptedIOException ex) {
+            // callTimeout 触发：整次调用（含多地址重试）耗尽了总预算
+            throw new LlmException("模型调用超时：" + budgetSeconds + "s（已尝试全部地址仍未完成）",
                     0, LlmException.FailureKind.TIMEOUT, ex);
         } catch (SSLHandshakeException ex) {
             throw new LlmException("模型调用失败：TLS 握手失败",
@@ -121,6 +142,42 @@ public class HttpLlmTransport implements LlmTransport {
         }
 
         return parseResponse(responseBody, latencyMs);
+    }
+
+    /**
+     * 计算整次调用的总预算（秒）。
+     *
+     * <p>取「调用方配置的 timeoutSeconds」与「地址数 × 单地址连接超时 + 余量」的较大值：
+     * 前者保证正常调用不被无故缩短，后者保证多地址回退不会被总预算提前掐断。</p>
+     */
+    static int budgetSeconds(int timeoutSeconds, int addressCount) {
+        int attempts = Math.max(1, addressCount);
+        int retryBudget = attempts * CONNECT_TIMEOUT_SECONDS + BUDGET_MARGIN_SECONDS;
+        return Math.max(timeoutSeconds, retryBudget);
+    }
+
+    /** 尽力解析主机名对应的地址数量；解析失败按 1 个处理（后续仍会走 OkHttp 的 DNS 异常路径）。 */
+    int resolveAddressCount(String baseUrl) {
+        try {
+            URI uri = URI.create(normalize(baseUrl));
+            String host = uri.getHost();
+            if (host == null || host.isBlank()) {
+                return 1;
+            }
+            InetAddress[] addresses = InetAddress.getAllByName(host);
+            return Math.max(1, addresses.length);
+        } catch (Exception ex) {
+            return 1;
+        }
+    }
+
+    /**
+     * OkHttp 连接超时抛出的是 SocketTimeoutException，消息为 "Connect timed out"；
+     * 读超时的消息为 "timeout"。据此区分「连不上任何地址」与「连上了但等响应超时」。
+     */
+    boolean isConnectTimeout(SocketTimeoutException ex) {
+        String message = ex.getMessage();
+        return message != null && message.toLowerCase().contains("connect");
     }
 
     /** 解析 OpenAI 兼容响应体；不含密钥，可单独测试。 */
