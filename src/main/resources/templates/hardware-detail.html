@@ -69,7 +69,12 @@
 
                     <div class="small text-muted" th:if="${p.shop != null}" th:text="${p.shop}">店铺名</div>
                     <div class="small text-muted" th:if="${p.fetchedText != null}" th:text="${p.fetchedText}">8 天前采集</div>
-                    <div class="small text-warning-emphasis" th:if="${p.note != null}" th:text="${p.note}">报价已过期，使用参考价</div>
+                    <div class="small text-warning-emphasis"
+                         th:if="${p.note != null and p.status.name() != 'UNAVAILABLE'}"
+                         th:text="${p.note}">报价已过期，使用参考价</div>
+                    <div class="small text-muted" th:if="${p.status.name() == 'UNAVAILABLE'}">
+                        该平台暂未采集到报价，价格请以平台页面为准
+                    </div>
 
                     <a class="btn btn-sm btn-outline-primary mt-3"
                        th:if="${p.url != null}" th:href="${p.url}" target="_blank" rel="noopener">去平台查看</a>
