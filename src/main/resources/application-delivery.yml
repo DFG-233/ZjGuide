@@ -1,0 +1,18 @@
+# 交付运行形态：H2 文件库，数据落在 ./data 目录，随包提供，无需安装 MySQL。
+# 启动方式：java -jar zjguide.jar --spring.profiles.active=delivery 或直接双击 启动.bat
+# 说明：数据库文件已随包提供；若删除 data 目录后重启，Flyway 会按脚本重建同等数据。
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/zjguide;MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  flyway:
+    # 结构与种子 + 仅供交付演示的报价种子（其他 profile 不加载）
+    locations: classpath:db/migration-h2, classpath:db/delivery-seed
+    baseline-on-migrate: true
+
+zjguide:
+  ai:
+    # 交付包内置密钥仅为让后台能保存 ApiKey；正式部署请改用环境变量覆盖
+    key-secret: ${AI_KEY_SECRET:zjguide-delivery-local-secret-2026}
